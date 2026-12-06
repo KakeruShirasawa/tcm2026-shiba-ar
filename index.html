@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <div id="app">
@@ -25,8 +25,8 @@
         <span class="l3">2026 <em>in</em> 芝公園</span>
       </h1>
       <div class="start-chars" aria-hidden="true">
-        <img src="fairy_front.webp" class="sc-fairy" alt="">
-        <img src="reindeer_front.webp" class="sc-reindeer" alt="">
+        <img src="fairy_front.webp?v=7" class="sc-fairy" alt="">
+        <img src="reindeer_front.webp?v=7" class="sc-reindeer" alt="">
       </div>
       <p class="lead" data-copy="startLead">東京タワーにスマホをかざすと、<br>森の仲間たちが会いにきてくれるよ。</p>
       <button id="btn-start" class="btn-gold" data-copy="startButton">東京タワーをさがす</button>
@@ -39,8 +39,8 @@
   <section id="screen-ar" class="screen">
     <video id="cam" playsinline muted autoplay></video>
     <div id="stage">
-      <img id="ch-fairy" class="char fairy" src="fairy_front.webp" alt="妖精">
-      <img id="ch-reindeer" class="char reindeer" src="reindeer_front.webp" alt="トナカイ">
+      <img id="ch-fairy" class="char fairy" src="fairy_front.webp?v=7" alt="くしゅまるの相棒">
+      <img id="ch-reindeer" class="char reindeer" src="reindeer_front.webp?v=7" alt="くしゅまる">
       <div id="burst" aria-hidden="true"></div>
     </div>
     <canvas id="frame" aria-hidden="true"></canvas>
@@ -60,7 +60,10 @@
     <div id="controls">
       <div class="ctl-side">
         <button id="btn-reset" class="btn-round small" title="もう一度さがす" aria-label="もう一度さがす">⌖</button>
-        <button id="btn-swap" class="btn-round" title="ポーズ切替" aria-label="ポーズ切替">↺</button>
+        <button id="btn-swap" class="btn-round pose-button" aria-label="次のポーズに切り替える" aria-describedby="pose-label" disabled>
+          <span>ポーズ</span>
+          <span id="pose-label" aria-live="polite">正面</span>
+        </button>
       </div>
       <button id="btn-shutter" class="shutter" aria-label="撮影" disabled></button>
       <div class="ctl-side">
@@ -92,7 +95,7 @@
 </div>
 
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="config.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="config.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

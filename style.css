@@ -26,7 +26,7 @@ button{font:inherit;cursor:pointer;border:0}
 .logo .l3{font-family:var(--round);font-size:20px;letter-spacing:.12em;margin-top:12px;color:var(--cream)}
 .logo em{font-family:var(--serif);font-style:italic;color:var(--gold)}
 .start-chars{position:relative;width:220px;height:min(170px,20vh);margin:2px 0}
-.sc-fairy{position:absolute;width:min(92px,11vh);left:-28px;top:0;animation:float 3.2s ease-in-out infinite}
+.sc-fairy{position:absolute;width:min(58px,7vh);left:6px;top:5px;animation:float 3.2s ease-in-out infinite}
 .sc-reindeer{position:absolute;height:100%;right:6px;bottom:0;animation:hop 2.4s ease-in-out infinite;transform-origin:50% 100%}
 .lead{font-size:15px;line-height:1.8}
 .note{font-size:11px;line-height:1.7;opacity:.72}
@@ -51,11 +51,13 @@ button{font:inherit;cursor:pointer;border:0}
 #screen-ar{background:#000}
 #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #cam.mirror{transform:scaleX(-1)}
-.ctl-side{display:flex;flex-direction:column;align-items:center;gap:10px}
+.ctl-side{display:flex;flex-direction:column;align-items:center;gap:10px;min-width:74px}
 .ctl-gap{height:38px}
 .btn-round.small{width:38px;height:38px;font-size:17px}
 .btn-round svg{display:block;margin:auto}
 .btn-round:disabled{opacity:.35;cursor:default}
+.btn-round.pose-button{display:grid;align-content:center;gap:2px;width:74px;height:48px;border-radius:24px;font-size:12px;line-height:1.2;text-align:center}
+#pose-label{color:var(--ink);font-size:10px}
 #stage{position:absolute;inset:0;overflow:hidden}
 .char{position:absolute;left:0;top:0;opacity:0;pointer-events:none;will-change:transform,opacity;touch-action:none;user-select:none;-webkit-user-drag:none}
 .char.on{opacity:1;pointer-events:auto}

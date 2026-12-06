@@ -1,7 +1,7 @@
 /* =========================================================
  * TCM 2026 芝公園 ARフォトフレーム
  *  - 東京タワー検知：現在地・カメラの向き・映像の塔らしい特徴が一致したときに撮影を解放
- *  - 出現：妖精（空を飛ぶ）／トナカイ（地面寄り）
+ *  - 出現：くしゅまると相棒
  *  - 撮影：映像＋キャラ＋フレームを1枚に合成
  * ========================================================= */
 (() => {
@@ -21,6 +21,13 @@
   const angDiff = (a, b) => ((a - b + 540) % 360) - 180; // a-b を -180..180 に
   const normalizeHeading = angle => (angle + 360) % 360;
   const android = /Android/i.test(navigator.userAgent);
+  const POSES = [
+    { key: 'front', label: '正面' },
+    { key: 'wave', label: '手を振る' },
+    { key: 'side', label: '横向き' },
+    { key: 'look_up', label: '見上げる' },
+    { key: 'smile', label: '笑顔' }
+  ];
 
   // ---------- state ----------
   const S = {
@@ -39,21 +46,40 @@
 
   // キャラクター状態（中心座標・画面比率ベース）
   const chars = {
-    fairy:    { el: $('#ch-fairy'),    imgs: ['fairy_front.webp', 'fairy_side.webp'],
-                bx: 0.32, by: 0.40, hRatio: 0.16, drag: { x: 0, y: 0 }, scale: 1, x: 0, y: 0, w: 0, h: 0, rot: 0, flip: 1, alpha: 0, born: 0 },
-    reindeer: { el: $('#ch-reindeer'), imgs: ['reindeer_front.webp', 'reindeer_side.webp'],
-                bx: 0.64, by: 0.83, hRatio: 0.27, drag: { x: 0, y: 0 }, scale: 1, x: 0, y: 0, w: 0, h: 0, rot: 0, flip: 1, alpha: 0, born: 0, sy: 1 }
+    fairy:    { el: $('#ch-fairy'), artwork: null, aspect: 1,
+                bx: 0.32, by: 0.40, hRatio: 0.12, drag: { x: 0, y: 0 }, scale: 1, x: 0, y: 0, w: 0, h: 0, rot: 0, alpha: 0, born: 0 },
+    reindeer: { el: $('#ch-reindeer'), artwork: null, aspect: 1,
+                bx: 0.64, by: 0.83, hRatio: 0.27, drag: { x: 0, y: 0 }, scale: 1, x: 0, y: 0, w: 0, h: 0, rot: 0, alpha: 0, born: 0, sy: 1 }
   };
   // 配置（画面比率）：自撮り時は顔を中央に空け、キャラを左右に寄せる
   const LAYOUT = {
-    normal: { fairy: { bx: 0.32, by: 0.40, h: 0.16 }, reindeer: { bx: 0.64, by: 0.83, h: 0.27 } },
-    selfie: { fairy: { bx: 0.20, by: 0.36, h: 0.13 }, reindeer: { bx: 0.75, by: 0.86, h: 0.21 } }
+    normal: { fairy: { bx: 0.32, by: 0.40, h: 0.12 }, reindeer: { bx: 0.64, by: 0.83, h: 0.27 } },
+    selfie: { fairy: { bx: 0.20, by: 0.36, h: 0.10 }, reindeer: { bx: 0.75, by: 0.86, h: 0.21 } }
   };
   const imgCache = {};
   const loadImg = (src) => imgCache[src] || (imgCache[src] = new Promise((res, rej) => {
     const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src;
+  }).catch(error => {
+    delete imgCache[src];
+    throw error;
   }));
-  Object.values(chars).forEach(c => c.imgs.forEach(loadImg));
+  function loadPose(index) {
+    const { key } = POSES[index];
+    return Promise.all([loadImg(`fairy_${key}.webp?v=7`), loadImg(`reindeer_${key}.webp?v=7`)]);
+  }
+  POSES.forEach((_, index) => loadPose(index).catch(() => {}));
+
+  function selectPose(index, [companion, kushumaru]) {
+    for (const [character, artwork] of [[chars.fairy, companion], [chars.reindeer, kushumaru]]) {
+      character.artwork = artwork;
+      character.aspect = artwork.naturalWidth / artwork.naturalHeight;
+      character.w = character.h * character.aspect;
+      character.el.style.width = character.w + 'px';
+      character.el.src = artwork.src;
+    }
+    S.pose = index;
+    $('#pose-label').textContent = POSES[index].label;
+  }
 
   // ---------- copy ----------
   const T = (k) => (C.COPY && C.COPY[k]) || '';
@@ -230,7 +256,7 @@
 
   // ---------- detection & HUD ----------
   const ringProg = $('#ring-prog'), arrowEl = $('#arrow'), hintEl = $('#hint'), hud = $('#hud');
-  const shutter = $('#btn-shutter'), flip = $('#btn-flip'), externalAr = $('#btn-external-ar');
+  const shutter = $('#btn-shutter'), flip = $('#btn-flip'), swap = $('#btn-swap'), externalAr = $('#btn-external-ar');
   const RING_LEN = 276.5;
   let lastHint = '', hideHudTimer;
   function setHint(k) { if (k !== lastHint) { lastHint = k; hintEl.textContent = T(k); } }
@@ -295,6 +321,7 @@
     hideHudTimer = setTimeout(() => hud.classList.add('hidden'), 1600);
     shutter.disabled = false;
     flip.disabled = false;
+    swap.disabled = false;
     if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
     log('found', { dist: g ? Math.round(g.dist) : null, viaSensor: S.heading != null });
   }
@@ -303,6 +330,7 @@
     S.found = false; S.prog = 0; S.towerVisible = false; S.anchor = null;
     lastSample = -Infinity;
     flip.disabled = !selfie();
+    swap.disabled = true;
     Object.values(chars).forEach(c => { c.el.classList.remove('on'); c.alpha = 0; });
     hud.classList.remove('hidden'); shutter.disabled = true; setHint('hintSearch');
   }
@@ -337,7 +365,7 @@
     f.bx = lerp(f.bx, L.fairy.bx, 0.08); f.by = lerp(f.by, L.fairy.by, 0.08); f.hRatio = lerp(f.hRatio, L.fairy.h, 0.08);
     const r0 = chars.reindeer;
     r0.bx = lerp(r0.bx, L.reindeer.bx, 0.08); r0.by = lerp(r0.by, L.reindeer.by, 0.08); r0.hRatio = lerp(r0.hRatio, L.reindeer.h, 0.08);
-    f.h = vh * f.hRatio * f.scale; f.w = f.h * 0.96;
+    f.h = vh * f.hRatio * f.scale; f.w = f.h * f.aspect;
     {
       const k = clamp((now - f.born) / 1400, 0, 1), e = easeOutBack(k);
       const enterX = lerp(vw * 1.2, 0, e), enterY = lerp(-vh * 0.25, 0, e);
@@ -345,13 +373,12 @@
       f.x = vw * f.bx + fx + enterX + S.view.x + f.drag.x;
       f.y = vh * f.by + fy + enterY + S.view.y + f.drag.y;
       f.rot = Math.cos(t * 0.7) * 10 + (1 - k) * -25;
-      f.flip = S.pose === 1 ? (Math.cos(t * 0.7) > 0 ? -1 : 1) : 1; // 横向き時は進行方向を向く
       f.alpha = S.found ? clamp(k * 2, 0, 1) : 0;
       if (S.found && Math.random() < 0.18) trail(f);
     }
-    // トナカイ：地面寄り。ぴょこっと出て、ときどき小さく跳ねる
+    // くしゅまる：地面寄り。ぴょこっと出て、ときどき小さく跳ねる
     const r = chars.reindeer;
-    r.h = vh * r.hRatio * r.scale; r.w = r.h * (S.pose === 1 ? 0.567 : 0.974);
+    r.h = vh * r.hRatio * r.scale; r.w = r.h * r.aspect;
     {
       const k = clamp((now - r.born) / 900, 0, 1), e = easeOutBack(k);
       const cyc = (t % 3.2) / 3.2;
@@ -362,17 +389,16 @@
       r.x = vw * r.bx + S.view.x + r.drag.x;
       r.y = vh * r.by + (1 - e) * vh * 0.45 - hop + S.view.y + r.drag.y;
       r.rot = Math.sin(t * 1.6) * 2.5;
-      r.flip = 1;
       r.alpha = S.found && now > r.born ? 1 : 0;
     }
     for (const c of [f, r]) {
       c.el.style.width = c.w + 'px'; c.el.style.height = c.h + 'px';
       c.el.style.opacity = c.alpha;
       const sy = c.sy || 1;
-      // 基準点：妖精=中心、トナカイ=足元
+      // 基準点：相棒は中心、くしゅまるは足元
       const oy = c === r ? -c.h : -c.h / 2;
       c.el.style.transformOrigin = c === r ? '50% 100%' : '50% 50%';
-      c.el.style.transform = `translate(${c.x - c.w / 2}px, ${c.y + oy}px) rotate(${c.rot}deg) scale(${c.flip}, ${sy})`;
+      c.el.style.transform = `translate(${c.x - c.w / 2}px, ${c.y + oy}px) rotate(${c.rot}deg) scaleY(${sy})`;
     }
   }
   let lastTrail = 0;
@@ -505,7 +531,7 @@
   addEventListener('resize', () => { if ($('#screen-ar').classList.contains('active')) renderFrameOverlay(); });
 
   // ---------- capture ----------
-  async function capture() {
+  function capture() {
     const vw = innerWidth, vh = innerHeight;
     const W = 1080, H = Math.round(W * vh / vw), k = W / vw;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -520,12 +546,11 @@
     // キャラクター
     for (const c of [chars.reindeer, chars.fairy]) {
       if (!c.alpha) continue;
-      const img = await loadImg(c.el.getAttribute('src'));
       ctx.save(); ctx.globalAlpha = c.alpha;
       const isR = c === chars.reindeer;
       ctx.translate(c.x * k, c.y * k);
-      ctx.rotate(c.rot * D2R); ctx.scale(c.flip, c.sy || 1);
-      ctx.drawImage(img, -c.w * k / 2, isR ? -c.h * k : -c.h * k / 2, c.w * k, c.h * k);
+      ctx.rotate(c.rot * D2R); ctx.scale(1, c.sy || 1);
+      ctx.drawImage(c.artwork, -c.w * k / 2, isR ? -c.h * k : -c.h * k / 2, c.w * k, c.h * k);
       ctx.restore();
     }
     drawFrame(ctx, W, H);
@@ -546,6 +571,12 @@
   async function start() {
     const btn = $('#btn-start'); btn.disabled = true;
     S.motionAllowed = await requestMotionPermission();
+    try { selectPose(0, await loadPose(0)); }
+    catch (e) {
+      btn.disabled = false;
+      toast('キャラクター画像を読み込めませんでした。もう一度お試しください。', 4000);
+      return;
+    }
     try { await startCamera(); }
     catch (e) {
       btn.disabled = false;
@@ -588,16 +619,23 @@
     } catch (e) { toast('カメラを切り替えられませんでした'); try { await startCamera(S.facing); } catch (_) {} }
     finally { flip.disabled = !S.found && !selfie(); }
   });
-  $('#btn-swap').addEventListener('click', () => {
-    S.pose = 1 - S.pose;
-    Object.values(chars).forEach(c => { c.el.src = c.imgs[S.pose]; });
+  swap.addEventListener('click', async () => {
+    if (swap.disabled || shutter.disabled) return;
+    swap.disabled = true;
+    const next = (S.pose + 1) % POSES.length;
+    try {
+      const artwork = await loadPose(next);
+      if (S.found && !shutter.disabled) selectPose(next, artwork);
+    } catch (e) {
+      toast('ポーズ画像を読み込めませんでした。もう一度お試しください。');
+    } finally { swap.disabled = !S.found; }
   });
   shutter.addEventListener('click', async () => {
     if (!S.found || shutter.disabled) return;
     shutter.disabled = true;
     const fl = document.createElement('div'); fl.className = 'flash'; $('#screen-ar').appendChild(fl); setTimeout(() => fl.remove(), 400);
     try {
-      S.lastPhoto = await capture();
+      S.lastPhoto = capture();
       S.lastPhotoFile = await dataUrlToFile(S.lastPhoto);
       S.lastPhotoUrl = null;
       $('#chk-consent').checked = false;
