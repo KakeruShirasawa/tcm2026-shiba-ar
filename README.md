@@ -1,4 +1,4 @@
-# TCM2026 芝公園 ARフォトフレーム（LINEミニアプリ / LIFF）
+# 東京クリスマスマーケット2026 in 芝公園｜ARフォトフレーム
 
 東京タワーにスマホを向けると、妖精（空を飛ぶ）とトナカイ（地面寄り）が現れ、
 「TOKYO CHRISTMAS MARKET 2026 in 芝公園」フレームで撮影できるWebアプリ。
@@ -6,8 +6,10 @@
 ## 構成
 | パス | 役割 |
 |---|---|
-| `site/` | GitHub Pages で公開する本体（index.html / app.js / style.css / config.js / キャラ画像） |
+| リポジトリ直下 | AR本体（index.html / app.js / style.css / config.js / WebP画像） |
 | `gas/` | Google Apps Script（ログ集計・写真保存・LINEへ写真送信） |
+
+[来場者向けの公開ページ](https://tcm2026-shiba-ar.lively-curry-0877.chatgpt.site/)はSitesで配信しています。旧GitHub Pagesからは `PUBLIC_URL` の公開先へ転送します。
 
 ## 東京タワー検知のしくみ
 1. GPSで現在地 → 東京タワーの方位・仰角を計算
@@ -15,19 +17,21 @@
 3. カメラ映像上部の「タワーらしい暖色（赤・橙）」の割合で補助判定（重み25%）
 4. 約0.9秒かざし続けると出現。以後は向きに合わせてキャラが追従（疑似AR）
 - センサーが無い端末は色判定のみ。テスト環境では「テスト：出現させる」ボタンあり
-- `?debug=1` を付けるとセンサー値を画面表示
+- ローカルの `config.js` で `ENV: 'test'` に切り替え、`?debug=1` を付けるとセンサー値を画面表示
 
-## テスト → 本番の流れ
-1. **テスト**：`config.js` の `ENV: 'test'` のまま GitHub Pages URL で確認
-2. **LINE**：LINE Developers で TCM公式アカウントと同じプロバイダーに「LINEログインチャネル」を作成
-   - LIFFアプリ追加：サイズ Full / エンドポイントURL＝公開URL / スコープ `openid` `profile` / 友だち追加オプション On(Aggressive)
-   - 発行された LIFF ID を `config.js` の `LIFF_ID` に設定
-3. **GAS**：`gas/` を新規プロジェクトに貼付 → `setup()` 実行 → スクリプトプロパティ設定
+## LINE LIFFの登録
+
+東京クリスマスマーケット公式アカウントと同じプロバイダーのLINEログインチャネルにLIFFを追加します。画面サイズはFull、エンドポイントは上記の公開ページです。撮影と端末保存の構成では `openid` を選択し、友だち追加オプション、Scan QR、モジュールモードはオフにします。発行されたLIFF IDを `config.js` の `LIFF_ID` に設定し、Sitesへ再デプロイします。本番用チャネルを公開し、LINEアプリから撮影と保存を確認します。
+
+## GAS連携を設定する場合
+
+`gas/` を新規プロジェクトに貼付し、`setup()` を実行してスクリプトプロパティを設定します。
+
    - `LINE_CHANNEL_ACCESS_TOKEN`（Messaging APIチャネルの長期トークン）
    - `LINE_LOGIN_CHANNEL_ID`（LIFFを作ったLINEログインチャネルのID）
+   - 写真送信で友だち状態を確認する場合は、LIFFに `profile` を追加し、公式アカウントをLINEログインチャネルにリンク。
    - ウェブアプリとしてデプロイ（実行ユーザー：自分 / アクセス：全員）→ `/exec` URL を `config.js` の `GAS_URL` に
    - `installTriggers()` を1回実行（写真の自動削除：既定60日）
-4. **本番**：`ENV: 'production'` に変更、独自ドメイン取得後に Pages の Custom domain 設定 → LIFFのエンドポイントURLも更新
 
 ## 注意
 - 写真のLINE送信は Messaging API のプッシュ通知を使うため、公式アカウントの月間メッセージ通数を消費します（1回=1通）。

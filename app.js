@@ -7,9 +7,13 @@
 (() => {
   'use strict';
   const C = window.TCM_CONFIG;
+  if (C.ENV === 'production' && C.PUBLIC_URL && location.hostname.endsWith('.github.io')) {
+    location.replace(C.PUBLIC_URL);
+    return;
+  }
   const Q = new URLSearchParams(location.search);
-  const TEST = C.ENV === 'test' || Q.has('test');
-  const DEBUG = Q.has('debug');
+  const TEST = C.ENV === 'test';
+  const DEBUG = TEST && Q.has('debug');
   const $ = (s) => document.querySelector(s);
   const D2R = Math.PI / 180, R2D = 180 / Math.PI;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -19,7 +23,7 @@
   // ---------- state ----------
   const S = {
     sessionId: Math.random().toString(36).slice(2) + Date.now().toString(36),
-    liffReady: false, inClient: false, idToken: null,
+    liffReady: false, inClient: false,
     stream: null,
     pos: null, posAcc: null,
     heading: null, elev: null, hasOrientation: false,
@@ -28,7 +32,7 @@
     view: { x: 0, y: 0 },    // 平滑化した視点オフセット(px)
     pose: 0, facing: 'environment',
     t0: performance.now(),
-    lastPhoto: null, lastPhotoUrl: null
+    lastPhoto: null, lastPhotoFile: null, lastPhotoUrl: null
   };
 
   // キャラクター状態（中心座標・画面比率ベース）
@@ -87,7 +91,10 @@
     try {
       await liff.init({ liffId: C.LIFF_ID });
       S.liffReady = true; S.inClient = liff.isInClient();
-      if (liff.isLoggedIn()) S.idToken = liff.getIDToken();
+      if (S.inClient && C.GAS_URL && liff.isLoggedIn()) {
+        $('#photo-consent').hidden = false;
+        $('#btn-send').hidden = false;
+      }
     } catch (e) { console.warn('LIFF init failed', e); }
   }
 
@@ -506,7 +513,13 @@
     const btn = $('#btn-start'); btn.disabled = true;
     const motionOk = await requestMotionPermission();
     try { await startCamera(); }
-    catch (e) { btn.disabled = false; toast('カメラを起動できませんでした（設定で許可してください）', 4000); log('camera_error', { msg: String(e && e.name) }); return; }
+    catch (e) {
+      btn.disabled = false;
+      if (S.inClient) $('#btn-external').hidden = false;
+      toast('カメラを起動できませんでした。設定をご確認ください。', 4000);
+      log('camera_error', { msg: String(e && e.name) });
+      return;
+    }
     startSensors();
     await Promise.all([
       document.fonts.load('700 40px "Cormorant Garamond"'), document.fonts.load('italic 600 40px "Cormorant Garamond"'),
@@ -520,7 +533,10 @@
   }
 
   $('#btn-start').addEventListener('click', start);
-  $('#btn-force').addEventListener('click', () => { S.prog = 1; onFound(towerGeometry()); });
+  $('#btn-external').addEventListener('click', () => {
+    liff.openWindow({ url: location.origin + location.pathname, external: true });
+  });
+  if (TEST) $('#btn-force').addEventListener('click', () => { S.prog = 1; onFound(towerGeometry()); });
   $('#btn-reset').addEventListener('click', resetSearch);
   $('#btn-flip').addEventListener('click', async () => {
     const btn = $('#btn-flip'); btn.disabled = true;
@@ -542,10 +558,14 @@
     shutter.disabled = true;
     const fl = document.createElement('div'); fl.className = 'flash'; $('#screen-ar').appendChild(fl); setTimeout(() => fl.remove(), 400);
     try {
-      S.lastPhoto = await capture(); S.lastPhotoUrl = null;
+      S.lastPhoto = await capture();
+      S.lastPhotoFile = await dataUrlToFile(S.lastPhoto);
+      S.lastPhotoUrl = null;
+      $('#chk-consent').checked = false;
       $('#result-img').src = S.lastPhoto; $('#result-msg').textContent = '';
       show('screen-result'); log('capture', { pose: S.pose });
-    } finally { shutter.disabled = false; }
+    } catch (e) { toast('撮影できませんでした。もう一度お試しください。'); }
+    finally { shutter.disabled = false; }
   });
   $('#btn-retake').addEventListener('click', () => { show('screen-ar'); renderFrameOverlay(); });
 
@@ -553,7 +573,7 @@
   $('#btn-share').addEventListener('click', async () => {
     log('share_tap');
     try {
-      const file = await dataUrlToFile(S.lastPhoto);
+      const file = S.lastPhotoFile;
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file], text: '#東京クリスマスマーケット' }); log('share_done', { via: 'webshare' }); return;
       }
@@ -573,9 +593,7 @@
   $('#btn-send').addEventListener('click', async () => {
     const msg = $('#result-msg');
     if (!$('#chk-consent').checked) { toast(T('sendNeedConsent')); return; }
-    if (!C.GAS_URL) { msg.textContent = '（テスト環境：GAS_URL未設定のため送信はスキップされました）'; return; }
-    if (!S.liffReady) { msg.textContent = 'LINEアプリから開くと写真をトークに送れます'; return; }
-    if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+    if (!C.GAS_URL || !S.inClient || !liff.isLoggedIn()) return;
     try {
       const fr = await liff.getFriendship();
       if (!fr.friendFlag) {

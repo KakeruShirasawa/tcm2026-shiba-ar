@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div id="app">
@@ -31,6 +31,7 @@
       <p class="lead" data-copy="startLead">東京タワーにスマホをかざすと、<br>森の仲間たちが会いにきてくれるよ。</p>
       <button id="btn-start" class="btn-gold" data-copy="startButton">東京タワーをさがす</button>
       <p class="note" data-copy="startNote">カメラ・位置情報・センサーの利用を許可してください。<br>位置情報は東京タワーの方角判定にのみ使用します。</p>
+      <button id="btn-external" class="btn-ghost small" hidden>端末のブラウザで開く</button>
     </div>
   </section>
 
@@ -75,9 +76,9 @@
       <p class="eyebrow">YOUR PHOTO</p>
       <img id="result-img" alt="撮影した写真">
       <p class="note small" data-copy="resultSaveNote">画像を長押しで保存できます</p>
-      <label class="consent"><input type="checkbox" id="chk-consent"> <span data-copy="consentLabel">写真をLINEのトークに届けてもらう（主催者が写真を保管します）</span></label>
+      <label id="photo-consent" class="consent" hidden><input type="checkbox" id="chk-consent"> <span data-copy="consentLabel">写真をLINEのトークに届けてもらう（主催者が写真を保管します）</span></label>
       <div class="result-btns">
-        <button id="btn-send" class="btn-gold" data-copy="sendButton">LINEに送る</button>
+        <button id="btn-send" class="btn-gold" data-copy="sendButton" hidden>LINEに送る</button>
         <button id="btn-share" class="btn-ghost" data-copy="shareButton">シェア・保存</button>
         <button id="btn-retake" class="btn-ghost" data-copy="retakeButton">もう一度撮る</button>
       </div>
@@ -90,7 +91,7 @@
 </div>
 
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="config.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="config.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

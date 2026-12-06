@@ -4,7 +4,10 @@
  * ========================================================= */
 window.TCM_CONFIG = {
   // 'test' | 'production'
-  ENV: 'test',
+  ENV: 'production',
+
+  // 旧GitHub PagesのURLから案内する公開先
+  PUBLIC_URL: 'https://tcm2026-shiba-ar.lively-curry-0877.chatgpt.site/',
 
   // LINE Developers で発行した LIFF ID（未設定ならLINE外の通常ブラウザとして動作）
   LIFF_ID: '',
