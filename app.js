@@ -1,6 +1,6 @@
 /* =========================================================
  * TCM 2026 芝公園 ARフォトフレーム
- *  - 東京タワー検知：GPS＋方位/傾きセンサー（主）＋カメラ映像の色（補助）
+ *  - 東京タワー検知：現在地・カメラの向き・映像の塔らしい特徴が一致したときに撮影を解放
  *  - 出現：妖精（空を飛ぶ）／トナカイ（地面寄り）
  *  - 撮影：映像＋キャラ＋フレームを1枚に合成
  * ========================================================= */
@@ -19,15 +19,17 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lerp = (a, b, t) => a + (b - a) * t;
   const angDiff = (a, b) => ((a - b + 540) % 360) - 180; // a-b を -180..180 に
+  const normalizeHeading = angle => (angle + 360) % 360;
+  const android = /Android/i.test(navigator.userAgent);
 
   // ---------- state ----------
   const S = {
     sessionId: Math.random().toString(36).slice(2) + Date.now().toString(36),
     liffReady: false, inClient: false,
     stream: null,
-    pos: null, posAcc: null,
-    heading: null, elev: null, hasOrientation: false,
-    color: 0, prog: 0, found: false,
+    pos: null, posAcc: null, locationDenied: false,
+    heading: null, elev: null, compassPoor: false, motionAllowed: true,
+    towerVisible: false, prog: 0, found: false,
     anchor: null,            // 発見時の heading/elev
     view: { x: 0, y: 0 },    // 平滑化した視点オフセット(px)
     pose: 0, facing: 'environment',
@@ -102,55 +104,69 @@
   async function requestMotionPermission() {
     const DOE = window.DeviceOrientationEvent;
     if (DOE && typeof DOE.requestPermission === 'function') {
-      try { return (await DOE.requestPermission()) === 'granted'; } catch (e) { return false; }
+      try { return (await DOE.requestPermission(true)) === 'granted'; } catch (e) { return false; }
     }
     return true;
   }
-  function screenAngle() {
-    return (screen.orientation && screen.orientation.angle) || window.orientation || 0;
-  }
-  // 端末の背面カメラが向いている方位・仰角を算出
+  // 背面カメラの光軸を地球座標へ変換する。画面の回転角は光軸を変えない。
   function onOrientation(e) {
-    if (e.alpha == null && e.webkitCompassHeading == null) return;
-    const a = (e.alpha || 0) * D2R, b = (e.beta || 0) * D2R, g = (e.gamma || 0) * D2R;
+    if (!Number.isFinite(e.beta) || !Number.isFinite(e.gamma)) return;
+    const a = e.alpha * D2R, b = e.beta * D2R, g = e.gamma * D2R;
     const cA = Math.cos(a), sA = Math.sin(a), cB = Math.cos(b), sB = Math.sin(b), cG = Math.cos(g), sG = Math.sin(g);
-    // カメラ方向ベクトル = R * (0,0,-1)
-    const vx = -(cG * sA * sB + cA * sG);
-    const vy = -(sA * sG - cA * cG * sB);
     const vz = -cB * cG;
     const elev = Math.asin(clamp(vz, -1, 1)) * R2D;
-    let heading = null;
-    if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) {
-      heading = e.webkitCompassHeading; // iOS：真北基準
-      heading = (heading + screenAngle() + 360) % 360;
-    } else if (e.absolute === true || e.type === 'deviceorientationabsolute') {
-      heading = (Math.atan2(vx, vy) * R2D + 360) % 360;
+    let heading;
+    if (Number.isFinite(e.webkitCompassHeading)) {
+      const accuracy = e.webkitCompassAccuracy;
+      S.compassPoor = e.webkitCompassHeading < 0 || accuracy < 0 || accuracy > C.DETECT.maxHeadingError;
+      if (S.compassPoor) {
+        S.heading = null;
+        S.elev = null;
+        S.prog = 0;
+        return;
+      }
+      heading = e.webkitCompassHeading + C.DETECT.magneticDeclination;
+    } else if (Number.isFinite(e.alpha) && (e.absolute === true || e.type === 'deviceorientationabsolute')) {
+      const vx = -(cG * sA * sB + cA * sG);
+      const vy = -(sA * sG - cA * cG * sB);
+      heading = Math.atan2(vx, vy) * R2D;
+      if (android) heading += C.DETECT.magneticDeclination;
     }
     if (heading == null) return;
-    S.hasOrientation = true;
-    S.heading = S.heading == null ? heading : (S.heading + angDiff(heading, S.heading) * 0.25 + 360) % 360;
+    S.compassPoor = false;
+    heading = normalizeHeading(heading);
+    S.heading = S.heading == null ? heading : normalizeHeading(S.heading + angDiff(heading, S.heading) * 0.25);
     S.elev = S.elev == null ? elev : lerp(S.elev, elev, 0.25);
   }
   function startSensors() {
-    if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', onOrientation, true);
+    window.addEventListener('deviceorientationabsolute', onOrientation, true);
     window.addEventListener('deviceorientation', onOrientation, true);
     if (navigator.geolocation) {
       navigator.geolocation.watchPosition(p => {
-        S.pos = { lat: p.coords.latitude, lng: p.coords.longitude }; S.posAcc = p.coords.accuracy;
-      }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+        S.pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+        S.posAcc = p.coords.accuracy;
+        S.locationDenied = false;
+      }, err => {
+        S.pos = null;
+        S.posAcc = null;
+        S.locationDenied = err.code === 1;
+      }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+    } else {
+      S.locationDenied = true;
     }
   }
   function towerGeometry() {
-    const from = S.pos || C.FALLBACK_POS, to = C.TOWER;
+    if (!S.pos || !Number.isFinite(S.posAcc) || S.posAcc > C.DETECT.maxPositionError) return null;
+    const from = S.pos, to = C.TOWER;
     const φ1 = from.lat * D2R, φ2 = to.lat * D2R, Δλ = (to.lng - from.lng) * D2R, Δφ = φ2 - φ1;
     const y = Math.sin(Δλ) * Math.cos(φ2);
     const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
-    const bearing = (Math.atan2(y, x) * R2D + 360) % 360;
+    const bearing = normalizeHeading(Math.atan2(y, x) * R2D);
     const h = Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
     const dist = 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
     const elevTop = Math.atan2(to.height - 1.5, dist) * R2D;
-    const elevMid = Math.atan2(to.height * 0.45, dist) * R2D;
-    return { bearing, dist, elevTop, elevMid };
+    const elevDeck = Math.atan2(to.deckHeight - 1.5, dist) * R2D;
+    return { bearing, dist, elevTop, elevDeck };
   }
 
   // ---------- camera ----------
@@ -171,65 +187,84 @@
   function camHeading() { return S.heading == null ? null : selfie() ? (S.heading + 180) % 360 : S.heading; }
   function camElev() { return S.elev == null ? null : selfie() ? -S.elev : S.elev; }
 
-  // 画像（色）による補助判定：画面上部中央の「タワーらしい暖色」の割合
-  const sampleCv = document.createElement('canvas'); sampleCv.width = 48; sampleCv.height = 64;
+  function cameraCrop(aspect) {
+    const width = Math.min(video.videoWidth, video.videoHeight * aspect);
+    const height = Math.min(video.videoHeight, video.videoWidth / aspect);
+    return { x: (video.videoWidth - width) / 2, y: (video.videoHeight - height) / 2, width, height };
+  }
+
+  // プレビュー中央の縦長の色・光を確認する。単色や横一面の照明は候補にしない。
+  const sampleCv = document.createElement('canvas'); sampleCv.width = 48; sampleCv.height = 48;
   const sampleCtx = sampleCv.getContext('2d', { willReadFrequently: true });
-  let lastSample = 0;
-  function sampleColor(now) {
-    if (now - lastSample < 160 || !video.videoWidth) return;
+  let lastSample = -Infinity;
+  function sampleTower(now) {
+    if (now - lastSample < 125) return;
     lastSample = now;
-    const vw = video.videoWidth, vh = video.videoHeight;
-    // 縦長画面で見えている範囲の上側中央（x:25-75%, y:5-60%）
-    sampleCtx.drawImage(video, vw * 0.25, vh * 0.05, vw * 0.5, vh * 0.55, 0, 0, 48, 64);
-    const d = sampleCtx.getImageData(0, 0, 48, 64).data;
-    let warm = 0, n = d.length / 4;
-    for (let i = 0; i < d.length; i += 4) {
-      const r = d[i], g = d[i + 1], b = d[i + 2];
-      if (r > 140 && r > g * 1.25 && r > b * 1.6 && (r - b) > 60) warm++;
+    const { x, y, width, height } = cameraCrop(innerWidth / innerHeight);
+    sampleCtx.drawImage(video, x + width * 0.22, y + height * 0.06, width * 0.56, height * 0.78, 0, 0, 48, 48);
+    const pixels = sampleCtx.getImageData(0, 0, 48, 48).data;
+    const bands = Array.from({ length: 6 }, () => Array(8).fill(0));
+
+    for (let row = 0; row < 48; row++) {
+      const offset = row * 48 * 4;
+      const left = offset + 3 * 4, right = offset + 44 * 4;
+      const bg = Math.max(pixels[left], pixels[left + 1], pixels[left + 2], pixels[right], pixels[right + 1], pixels[right + 2]);
+      const counts = Array(8).fill(0);
+      let total = 0;
+      for (let col = 0; col < 48; col++) {
+        const i = offset + col * 4;
+        const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+        const warm = r > 85 && r > g * 1.22 && r > b * 1.32 && r - b > 32;
+        const lit = bg < 85 && Math.max(r, g, b) > Math.max(126, bg + 65);
+        if (warm || lit) { counts[Math.floor(col / 6)]++; total++; }
+      }
+      if (total > 24) continue;
+      const band = bands[Math.floor(row / 8)];
+      counts.forEach((count, col) => { band[col] += count; });
     }
-    const ratio = warm / n;
-    S.color = lerp(S.color, clamp(ratio / 0.035, 0, 1), 0.4);
+    S.towerVisible = Array.from({ length: 6 }, (_, i) => i + 1).some(col => {
+      const visibleBands = bands.filter(band => band[col - 1] + band[col] + band[col + 1] >= 5);
+      return visibleBands.length >= 3;
+    });
   }
 
   // ---------- detection & HUD ----------
-  const ringProg = $('#ring-prog'), arrowEl = $('#arrow'), hintEl = $('#hint'), hud = $('#hud'), shutter = $('#btn-shutter');
+  const ringProg = $('#ring-prog'), arrowEl = $('#arrow'), hintEl = $('#hint'), hud = $('#hud');
+  const shutter = $('#btn-shutter'), flip = $('#btn-flip'), externalAr = $('#btn-external-ar');
   const RING_LEN = 276.5;
-  let lastHint = '';
+  let lastHint = '', hideHudTimer;
   function setHint(k) { if (k !== lastHint) { lastHint = k; hintEl.textContent = T(k); } }
 
-  function detect(dt) {
+  function detect(now, dt) {
     const g = towerGeometry();
-    let score, oriScore = 0, dh = 0, dv = 0;
-    const H = camHeading(), E = camElev();
-    if (S.hasOrientation && H != null) {
-      dh = angDiff(g.bearing, H);                  // +:右に回す
-      const lo = -C.DETECT.elevMargin * 0.5, hi = g.elevTop + C.DETECT.elevMargin;
-      dv = E < lo ? (g.elevMid - E) : E > hi ? (g.elevMid - E) : 0; // +:上げる
-      const tol = C.DETECT.headingTolerance, hs = clamp((tol - Math.abs(dh)) / (tol * 0.5), 0, 1);
-      const vs = dv === 0 ? 1 : clamp(1 - Math.abs(dv) / 20, 0, 1);
-      oriScore = hs * vs;
-      score = oriScore * (1 - C.DETECT.colorWeight) + S.color * C.DETECT.colorWeight;
-      // 方位がぴったりなら色に関係なく出せるようにする（夜間・逆光対策）
-      if (oriScore > 0.8) score = Math.max(score, 0.75);
+    const inRange = g && g.dist <= C.DETECT.maxDistance;
+    const canGuide = inRange && S.heading != null && !selfie();
+    const dh = canGuide ? angDiff(g.bearing, S.heading) : 0;
+    const low = canGuide ? g.elevDeck - C.DETECT.elevMargin : 0;
+    const high = canGuide ? g.elevTop + C.DETECT.elevMargin : 0;
+    const dv = canGuide ? clamp(S.elev, low, high) - S.elev : 0;
+    const aligned = canGuide && Math.abs(dh) <= C.DETECT.headingTolerance && dv === 0;
+    if (aligned && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+      sampleTower(now);
     } else {
-      score = S.color;
+      S.towerVisible = false;
+      lastSample = -Infinity;
     }
-    const target = score > 0.6;
-    S.prog = clamp(S.prog + (target ? dt / C.DETECT.holdSeconds : -dt / 0.8), 0, 1);
-
-    // HUD
+    S.prog = S.towerVisible ? Math.min(S.prog + dt / C.DETECT.holdSeconds, 1) : 0;
     ringProg.style.strokeDashoffset = RING_LEN * (1 - S.prog);
-    if (S.hasOrientation) {
-      const rot = Math.atan2(clamp(selfie() ? -dh : dh, -60, 60), clamp(dv, -60, 60) || 0.0001) * R2D;
-      const onTarget = Math.abs(dh) < C.DETECT.headingTolerance * 0.5 && dv === 0;
-      arrowEl.classList.toggle('target', onTarget);
-      arrowEl.style.transform = onTarget ? '' : `rotate(${rot}deg)`;
-    } else {
-      arrowEl.style.opacity = 0.35;
-    }
-    if (g.dist > C.DETECT.maxDistance && S.pos) setHint('hintFar');
+    arrowEl.style.opacity = canGuide ? 1 : 0.35;
+    arrowEl.classList.toggle('target', aligned);
+    arrowEl.style.transform = canGuide && !aligned ? `rotate(${Math.atan2(dh, dv) * R2D}deg)` : '';
+
+    const motionUnavailable = S.heading == null && (!S.motionAllowed || now - S.t0 > 3000);
+    externalAr.hidden = !(S.inClient && (S.locationDenied || motionUnavailable));
+    if (selfie()) setHint('hintRearCamera');
+    else if (S.locationDenied) setHint('hintLocationPermission');
+    else if (S.compassPoor) setHint('hintCompass');
+    else if (motionUnavailable) setHint('hintNoSensor');
+    else if (!g) setHint('hintLocate');
+    else if (!inRange) setHint('hintFar');
     else if (S.prog > 0.15) setHint('hintAlmost');
-    else if (!S.hasOrientation) setHint(performance.now() - S.t0 > 3000 ? 'hintNoSensor' : 'hintSearch');
     else if (Math.abs(dh) > C.DETECT.headingTolerance) setHint(dh < 0 ? 'hintTurnLeft' : 'hintTurnRight');
     else if (dv > 0) setHint('hintUp');
     else if (dv < 0) setHint('hintDown');
@@ -238,11 +273,10 @@
     if (DEBUG) {
       $('#debug').hidden = false;
       $('#debug').textContent =
-        `pos ${S.pos ? S.pos.lat.toFixed(5) + ',' + S.pos.lng.toFixed(5) + ' ±' + Math.round(S.posAcc) + 'm' : 'fallback'}\n` +
-        `dist ${Math.round(g.dist)}m bearing ${g.bearing.toFixed(1)} top ${g.elevTop.toFixed(1)}°\n` +
+        `pos ${S.pos ? S.pos.lat.toFixed(5) + ',' + S.pos.lng.toFixed(5) + ' ±' + Math.round(S.posAcc) + 'm' : '-'}\n` +
+        `target ${g ? `${Math.round(g.dist)}m ${g.bearing.toFixed(1)}°` : '-'}\n` +
         `heading ${S.heading == null ? '-' : S.heading.toFixed(1)} elev ${S.elev == null ? '-' : S.elev.toFixed(1)}\n` +
-        `dh ${dh.toFixed(1)} dv ${dv.toFixed(1)} ori ${oriScore.toFixed(2)} color ${S.color.toFixed(2)}\n` +
-        `score ${score.toFixed(2)} prog ${S.prog.toFixed(2)}`;
+        `dh ${dh.toFixed(1)} dv ${dv.toFixed(1)} image ${S.towerVisible} prog ${S.prog.toFixed(2)}`;
     }
     if (S.prog >= 1) onFound(g);
   }
@@ -258,13 +292,17 @@
     burst();
     setHint('hintFound');
     toast(T('toastFound'));
-    setTimeout(() => hud.classList.add('hidden'), 1600);
+    hideHudTimer = setTimeout(() => hud.classList.add('hidden'), 1600);
     shutter.disabled = false;
+    flip.disabled = false;
     if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
-    log('found', { dist: Math.round(g.dist), viaSensor: S.hasOrientation, color: +S.color.toFixed(2) });
+    log('found', { dist: g ? Math.round(g.dist) : null, viaSensor: S.heading != null });
   }
   function resetSearch() {
-    S.found = false; S.prog = 0; S.anchor = null;
+    clearTimeout(hideHudTimer);
+    S.found = false; S.prog = 0; S.towerVisible = false; S.anchor = null;
+    lastSample = -Infinity;
+    flip.disabled = !selfie();
     Object.values(chars).forEach(c => { c.el.classList.remove('on'); c.alpha = 0; });
     hud.classList.remove('hidden'); shutter.disabled = true; setHint('hintSearch');
   }
@@ -473,15 +511,12 @@
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const ctx = cv.getContext('2d');
     // 映像（object-fit: cover を再現）
-    if (video.videoWidth) {
-      const ar = video.videoWidth / video.videoHeight, tar = W / H;
-      let sw, sh, sx, sy;
-      if (ar > tar) { sh = video.videoHeight; sw = sh * tar; sx = (video.videoWidth - sw) / 2; sy = 0; }
-      else { sw = video.videoWidth; sh = sw / tar; sx = 0; sy = (video.videoHeight - sh) / 2; }
+    if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+      const { x, y, width, height } = cameraCrop(W / H);
       if (selfie()) { ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); }
-      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
+      ctx.drawImage(video, x, y, width, height, 0, 0, W, H);
       if (selfie()) ctx.restore();
-    } else { ctx.fillStyle = '#223'; ctx.fillRect(0, 0, W, H); }
+    } else { throw new Error('Camera frame unavailable'); }
     // キャラクター
     for (const c of [chars.reindeer, chars.fairy]) {
       if (!c.alpha) continue;
@@ -502,8 +537,7 @@
   function loop(now) {
     if (!running) return;
     const dt = Math.min((now - last) / 1000, 0.1); last = now;
-    sampleColor(now);
-    if (!S.found) detect(dt);
+    if (!S.found) detect(now, dt);
     animateChars(now);
     requestAnimationFrame(loop);
   }
@@ -511,7 +545,7 @@
   // ---------- flows ----------
   async function start() {
     const btn = $('#btn-start'); btn.disabled = true;
-    const motionOk = await requestMotionPermission();
+    S.motionAllowed = await requestMotionPermission();
     try { await startCamera(); }
     catch (e) {
       btn.disabled = false;
@@ -526,20 +560,24 @@
       document.fonts.load('700 40px "Zen Maru Gothic"'), document.fonts.load('500 40px "Zen Maru Gothic"')
     ]).catch(() => {});
     show('screen-ar'); renderFrameOverlay();
+    flip.disabled = !selfie();
     if (TEST) $('#btn-force').hidden = false;
     S.t0 = performance.now();
     running = true; last = performance.now(); requestAnimationFrame(loop);
-    log('start', { motionOk });
+    log('start', { motionOk: S.motionAllowed });
   }
 
   $('#btn-start').addEventListener('click', start);
-  $('#btn-external').addEventListener('click', () => {
+  function openExternalBrowser() {
     liff.openWindow({ url: location.origin + location.pathname, external: true });
-  });
+  }
+  $('#btn-external').addEventListener('click', openExternalBrowser);
+  externalAr.addEventListener('click', openExternalBrowser);
   if (TEST) $('#btn-force').addEventListener('click', () => { S.prog = 1; onFound(towerGeometry()); });
   $('#btn-reset').addEventListener('click', resetSearch);
-  $('#btn-flip').addEventListener('click', async () => {
-    const btn = $('#btn-flip'); btn.disabled = true;
+  flip.addEventListener('click', async () => {
+    if (flip.disabled || (!S.found && !selfie())) return;
+    flip.disabled = true;
     const next = S.facing === 'user' ? 'environment' : 'user';
     try {
       await startCamera(next);
@@ -548,13 +586,14 @@
       toast(S.facing === 'user' ? T('toastSelfie') : T('toastBack'), 1800);
       log('flip', { facing: S.facing });
     } catch (e) { toast('カメラを切り替えられませんでした'); try { await startCamera(S.facing); } catch (_) {} }
-    finally { btn.disabled = false; }
+    finally { flip.disabled = !S.found && !selfie(); }
   });
   $('#btn-swap').addEventListener('click', () => {
     S.pose = 1 - S.pose;
     Object.values(chars).forEach(c => { c.el.src = c.imgs[S.pose]; });
   });
   shutter.addEventListener('click', async () => {
+    if (!S.found || shutter.disabled) return;
     shutter.disabled = true;
     const fl = document.createElement('div'); fl.className = 'flash'; $('#screen-ar').appendChild(fl); setTimeout(() => fl.remove(), 400);
     try {
@@ -565,7 +604,7 @@
       $('#result-img').src = S.lastPhoto; $('#result-msg').textContent = '';
       show('screen-result'); log('capture', { pose: S.pose });
     } catch (e) { toast('撮影できませんでした。もう一度お試しください。'); }
-    finally { shutter.disabled = false; }
+    finally { shutter.disabled = !S.found; }
   });
   $('#btn-retake').addEventListener('click', () => { show('screen-ar'); renderFrameOverlay(); });
 
