@@ -1,5 +1,5 @@
 /* =========================================================
- * TCM 2026 芝公園 ARフォトフレーム — 設定ファイル
+ * TCM 2026 ARフォトフレーム — 設定ファイル
  * 本番/テストの切替や各種IDはここだけを書き換えます。
  * ========================================================= */
 window.TCM_CONFIG = {
@@ -18,8 +18,18 @@ window.TCM_CONFIG = {
   // TCM LINE公式アカウントの友だち追加URL（例: https://lin.ee/xxxxx）
   OA_ADD_FRIEND_URL: '',
 
-  // 東京タワーの位置、高さ、メインデッキの高さ（m）
-  TOWER: { lat: 35.658581, lng: 139.745433, height: 333, deckHeight: 150 },
+  VENUES: [
+    {
+      id: 'shiba', name: '芝公園', landmark: '東京タワー', icon: '🗼',
+      center: { lat: 35.66037, lng: 139.74996 },
+      tower: { lat: 35.658581, lng: 139.745433, height: 333, deckHeight: 150 }
+    },
+    {
+      id: 'shintoyosu', name: '新豊洲', landmark: 'クリスマスピラミッド', icon: '✦',
+      // 会場案内の地図ピン。ピラミッドそのものの座標には使用しない。
+      center: { lat: 35.6482191, lng: 139.7850184 }
+    }
+  ],
 
   // 判定パラメータ
   DETECT: {
@@ -29,28 +39,29 @@ window.TCM_CONFIG = {
     maxPositionError: 75,   // 現在地の許容誤差（m）
     maxHeadingError: 25,    // コンパスが返す精度の上限（度）
     holdSeconds: 0.9,       // この秒数かざし続けると出現
-    maxDistance: 12000      // 検知対象の距離（m）
+    venueRadius: 250       // 会場を選ぶための距離（m）
   },
 
   // 文言（Geminiで最終化した文章をここに差し替え）
   COPY: {
     // ---- 文章：Gemini作成（2026/10/06）→ Claudeで文字数・仕様に合わせ微調整 ----
-    startLead: '東京タワーをカメラにかざすと、<br>冬の特別な仲間たちに会えるかも。',
+    startLead: '芝公園は東京タワー、新豊洲はクリスマスピラミッド。<br>会場の目印を映して、くしゅまるたちと写真を撮ろう。',
     startButton: 'まほうのカメラを開く',
-    startNote: 'カメラ・位置情報・センサーの利用を許可してください。<br>位置情報はタワーの方角を探すためだけに使用します。',
-    hintSearch: '東京タワーを画面中央に入れてください',
+    startNote: 'カメラ・位置情報・センサーの利用を許可してください。<br>位置情報は会場と目印の方向を判定するために使います。',
+    hintSearch: '{landmark}を画面中央に入れてください',
+    hintPyramid: 'クリスマスピラミッドの羽根と段を、画面中央に入れてください',
     hintTurnLeft: 'もう少し左をのぞいてみて',
     hintTurnRight: 'もう少し右をのぞいてみて',
     hintUp: 'もっと上を見上げてみて',
     hintDown: 'もう少しカメラを下げてみて',
     hintAlmost: 'あと少し……見つかりそうです！',
     hintFound: '見つけた！冬の仲間と一緒に写真を撮ろう',
-    hintFar: '会場の芝公園で東京タワーを映してみてね',
+    hintFar: '芝公園または新豊洲の会場でお試しください',
     hintLocate: '現在地を確認しています。空が見える場所でお試しください',
     hintLocationPermission: '設定で位置情報の利用を許可して、開き直してください',
     hintNoSensor: '向きを取得できません。設定でモーションセンサーの利用をご確認ください',
     hintCompass: 'コンパスを調整するため、スマートフォンをゆっくり8の字に動かしてください',
-    hintRearCamera: '背面カメラに切り替えて東京タワーを探してください',
+    hintRearCamera: '背面カメラに切り替えて{landmark}を探してください',
     toastFound: 'あらわれました！好きな角度で撮影できます',
     resultSaveNote: '画像を長押しするとスマートフォンに保存できます',
     consentLabel: '写真のLINEトークへの送信と、主催者による一定期間の保管に同意します',

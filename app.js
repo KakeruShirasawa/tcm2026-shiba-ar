@@ -1,6 +1,6 @@
 /* =========================================================
- * TCM 2026 芝公園 ARフォトフレーム
- *  - 東京タワー検知：現在地・カメラの向き・映像の塔らしい特徴が一致したときに撮影を解放
+ * TCM 2026 ARフォトフレーム
+ *  - 現在地で会場を判別し、東京タワーまたはクリスマスピラミッドを検知して撮影を解放
  *  - 出現：くしゅまると相棒
  *  - 撮影：映像＋キャラ＋フレームを1枚に合成
  * ========================================================= */
@@ -14,6 +14,7 @@
   const Q = new URLSearchParams(location.search);
   const TEST = C.ENV === 'test';
   const DEBUG = TEST && Q.has('debug');
+  const testVenue = TEST ? (C.VENUES.find(venue => venue.id === Q.get('venue')) || C.VENUES[0]) : null;
   const $ = (s) => document.querySelector(s);
   const D2R = Math.PI / 180, R2D = 180 / Math.PI;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -34,9 +35,9 @@
     sessionId: Math.random().toString(36).slice(2) + Date.now().toString(36),
     liffReady: false, inClient: false,
     stream: null,
-    pos: null, posAcc: null, locationDenied: false,
+    venue: null, pos: null, posAcc: null, locationDenied: false,
     heading: null, elev: null, compassPoor: false, motionAllowed: true,
-    towerVisible: false, prog: 0, found: false,
+    landmarkVisible: false, prog: 0, found: false,
     anchor: null,            // 発見時の heading/elev
     view: { x: 0, y: 0 },    // 平滑化した視点オフセット(px)
     pose: 0, facing: 'environment',
@@ -172,27 +173,50 @@
         S.pos = { lat: p.coords.latitude, lng: p.coords.longitude };
         S.posAcc = p.coords.accuracy;
         S.locationDenied = false;
+        updateVenue();
       }, err => {
         S.pos = null;
         S.posAcc = null;
         S.locationDenied = err.code === 1;
+        updateVenue();
       }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
     } else {
       S.locationDenied = true;
     }
   }
-  function towerGeometry() {
-    if (!S.pos || !Number.isFinite(S.posAcc) || S.posAcc > C.DETECT.maxPositionError) return null;
-    const from = S.pos, to = C.TOWER;
+  function hasUsablePosition() {
+    return !!S.pos && Number.isFinite(S.posAcc) && S.posAcc <= C.DETECT.maxPositionError;
+  }
+  function distanceAndBearing(from, to) {
     const φ1 = from.lat * D2R, φ2 = to.lat * D2R, Δλ = (to.lng - from.lng) * D2R, Δφ = φ2 - φ1;
     const y = Math.sin(Δλ) * Math.cos(φ2);
     const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
     const bearing = normalizeHeading(Math.atan2(y, x) * R2D);
     const h = Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
     const dist = 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    return { bearing, dist };
+  }
+  function towerGeometry(to) {
+    const { bearing, dist } = distanceAndBearing(S.pos, to);
     const elevTop = Math.atan2(to.height - 1.5, dist) * R2D;
     const elevDeck = Math.atan2(to.deckHeight - 1.5, dist) * R2D;
     return { bearing, dist, elevTop, elevDeck };
+  }
+  function updateVenue() {
+    if (S.found) return;
+    const venue = hasUsablePosition()
+      ? C.VENUES.find(item => distanceAndBearing(S.pos, item.center).dist <= C.DETECT.venueRadius)
+      : null;
+    selectVenue(venue || null);
+  }
+  function selectVenue(venue) {
+    if (S.venue === venue) return;
+    S.venue = venue;
+    S.landmarkVisible = false;
+    S.prog = 0;
+    lastSample = -Infinity;
+    $('#target-icon').textContent = venue?.icon || '';
+    if ($('#screen-ar').classList.contains('active')) renderFrameOverlay();
   }
 
   // ---------- camera ----------
@@ -219,16 +243,8 @@
     return { x: (video.videoWidth - width) / 2, y: (video.videoHeight - height) / 2, width, height };
   }
 
-  // プレビュー中央の縦長の色・光を確認する。単色や横一面の照明は候補にしない。
-  const sampleCv = document.createElement('canvas'); sampleCv.width = 48; sampleCv.height = 48;
-  const sampleCtx = sampleCv.getContext('2d', { willReadFrequently: true });
-  let lastSample = -Infinity;
-  function sampleTower(now) {
-    if (now - lastSample < 125) return;
-    lastSample = now;
-    const { x, y, width, height } = cameraCrop(innerWidth / innerHeight);
-    sampleCtx.drawImage(video, x + width * 0.22, y + height * 0.06, width * 0.56, height * 0.78, 0, 0, 48, 48);
-    const pixels = sampleCtx.getImageData(0, 0, 48, 48).data;
+  // 東京タワーの縦長の色・光を確認する。単色や横一面の照明は候補にしない。
+  function hasTowerProfile(pixels) {
     const bands = Array.from({ length: 6 }, () => Array(8).fill(0));
 
     for (let row = 0; row < 48; row++) {
@@ -248,61 +264,119 @@
       const band = bands[Math.floor(row / 8)];
       counts.forEach((count, col) => { band[col] += count; });
     }
-    S.towerVisible = Array.from({ length: 6 }, (_, i) => i + 1).some(col => {
+    return Array.from({ length: 6 }, (_, i) => i + 1).some(col => {
       const visibleBands = bands.filter(band => band[col - 1] + band[col] + band[col + 1] >= 5);
       return visibleBands.length >= 3;
     });
+  }
+
+  // 木肌と照明の横幅を行ごとに測り、羽根の下でいったん細くなってから段が重なる形を探す。
+  function hasPyramidProfile(pixels) {
+    const size = 96;
+    const rows = new Float32Array(size);
+    for (let y = 0; y < size; y++) {
+      let left = 0, right = 0, edges = 0;
+      for (let x = 0; x < size; x++) {
+        const i = (y * size + x) * 4;
+        const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+        const wood = r >= 65 && r >= g * 1.13 && r >= b * 1.35 && g >= r * 0.43 && r - b > 20;
+        if (!wood) continue;
+        if (x < 12 || x >= size - 12) edges++;
+        else if (x < size / 2) left++;
+        else right++;
+      }
+      // 両側に見える幅を使い、端まで広がる照明や背景を差し引く。
+      rows[y] = Math.max(0, Math.min(left, right) * 2 - edges * 2);
+    }
+    const profile = rows.map((value, row) => (value * 2 + (rows[row - 1] ?? value) + (rows[row + 1] ?? value)) / 4);
+    for (let fan = 5; fan < 37; fan++) {
+      if (profile[fan] < 14) continue;
+      const neck = profile.indexOf(Math.min(...profile.slice(fan + 5, fan + 21)), fan + 5);
+      if (profile[neck] < 4 || profile[neck] > profile[fan] * 0.82 || profile[fan] - profile[neck] < 5) continue;
+      let tiers = 0, previous = neck;
+      for (let row = neck + 5; row < 86; row++) {
+        const width = profile[row];
+        const above = Math.min(...profile.slice(row - 5, row - 1));
+        const below = Math.min(...profile.slice(row + 2, row + 6));
+        if (row - previous < 6 || width < 12 || width < profile[previous] * 0.82) continue;
+        if (width - Math.max(above, below) < 4) continue;
+        tiers++;
+        previous = row;
+        if (tiers >= 2) return true;
+      }
+    }
+    return false;
+  }
+
+  const sampleCv = document.createElement('canvas');
+  const sampleCtx = sampleCv.getContext('2d', { willReadFrequently: true });
+  let lastSample = -Infinity;
+  function sampleLandmark(now, pyramid) {
+    if (now - lastSample < 125) return;
+    lastSample = now;
+    const { x, y, width, height } = cameraCrop(innerWidth / innerHeight);
+    const size = pyramid ? 96 : 48;
+    const inset = pyramid ? 0.10 : 0.22;
+    if (sampleCv.width !== size) sampleCv.width = sampleCv.height = size;
+    sampleCtx.drawImage(video, x + width * inset, y + height * (pyramid ? 0.05 : 0.06),
+      width * (1 - inset * 2), height * (pyramid ? 0.86 : 0.78), 0, 0, size, size);
+    const pixels = sampleCtx.getImageData(0, 0, size, size).data;
+    S.landmarkVisible = pyramid ? hasPyramidProfile(pixels) : hasTowerProfile(pixels);
   }
 
   // ---------- detection & HUD ----------
   const ringProg = $('#ring-prog'), arrowEl = $('#arrow'), hintEl = $('#hint'), hud = $('#hud');
   const shutter = $('#btn-shutter'), flip = $('#btn-flip'), swap = $('#btn-swap'), externalAr = $('#btn-external-ar');
   const RING_LEN = 276.5;
-  let lastHint = '', hideHudTimer;
-  function setHint(k) { if (k !== lastHint) { lastHint = k; hintEl.textContent = T(k); } }
+  let hideHudTimer;
+  function setHint(key) {
+    const message = T(key).replace('{landmark}', S.venue?.landmark || '目印');
+    if (hintEl.textContent !== message) hintEl.textContent = message;
+  }
 
   function detect(now, dt) {
-    const g = towerGeometry();
-    const inRange = g && g.dist <= C.DETECT.maxDistance;
-    const canGuide = inRange && S.heading != null && !selfie();
+    const pyramid = !!S.venue && !S.venue.tower;
+    const g = S.venue?.tower ? towerGeometry(S.venue.tower) : null;
+    const canGuide = !!g && S.heading != null && !selfie();
     const dh = canGuide ? angDiff(g.bearing, S.heading) : 0;
     const low = canGuide ? g.elevDeck - C.DETECT.elevMargin : 0;
     const high = canGuide ? g.elevTop + C.DETECT.elevMargin : 0;
     const dv = canGuide ? clamp(S.elev, low, high) - S.elev : 0;
     const aligned = canGuide && Math.abs(dh) <= C.DETECT.headingTolerance && dv === 0;
-    if (aligned && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
-      sampleTower(now);
+    if ((aligned || (pyramid && !selfie())) && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+      sampleLandmark(now, pyramid);
     } else {
-      S.towerVisible = false;
+      S.landmarkVisible = false;
       lastSample = -Infinity;
     }
-    S.prog = S.towerVisible ? Math.min(S.prog + dt / C.DETECT.holdSeconds, 1) : 0;
+    S.prog = S.landmarkVisible ? Math.min(S.prog + dt / C.DETECT.holdSeconds, 1) : 0;
     ringProg.style.strokeDashoffset = RING_LEN * (1 - S.prog);
-    arrowEl.style.opacity = canGuide ? 1 : 0.35;
-    arrowEl.classList.toggle('target', aligned);
+    arrowEl.style.opacity = canGuide || pyramid ? 1 : 0.35;
+    arrowEl.classList.toggle('center-guide', pyramid);
+    arrowEl.classList.toggle('target', pyramid ? S.landmarkVisible : aligned);
     arrowEl.style.transform = canGuide && !aligned ? `rotate(${Math.atan2(dh, dv) * R2D}deg)` : '';
 
-    const motionUnavailable = S.heading == null && (!S.motionAllowed || now - S.t0 > 3000);
+    const motionUnavailable = !!g && S.heading == null && (!S.motionAllowed || now - S.t0 > 3000);
     externalAr.hidden = !(S.inClient && (S.locationDenied || motionUnavailable));
-    if (selfie()) setHint('hintRearCamera');
-    else if (S.locationDenied) setHint('hintLocationPermission');
-    else if (S.compassPoor) setHint('hintCompass');
+    if (S.locationDenied) setHint('hintLocationPermission');
+    else if (!hasUsablePosition()) setHint('hintLocate');
+    else if (!S.venue) setHint('hintFar');
+    else if (selfie()) setHint('hintRearCamera');
+    else if (g && S.compassPoor) setHint('hintCompass');
     else if (motionUnavailable) setHint('hintNoSensor');
-    else if (!g) setHint('hintLocate');
-    else if (!inRange) setHint('hintFar');
     else if (S.prog > 0.15) setHint('hintAlmost');
     else if (Math.abs(dh) > C.DETECT.headingTolerance) setHint(dh < 0 ? 'hintTurnLeft' : 'hintTurnRight');
     else if (dv > 0) setHint('hintUp');
     else if (dv < 0) setHint('hintDown');
-    else setHint('hintSearch');
+    else setHint(pyramid ? 'hintPyramid' : 'hintSearch');
 
     if (DEBUG) {
       $('#debug').hidden = false;
       $('#debug').textContent =
         `pos ${S.pos ? S.pos.lat.toFixed(5) + ',' + S.pos.lng.toFixed(5) + ' ±' + Math.round(S.posAcc) + 'm' : '-'}\n` +
-        `target ${g ? `${Math.round(g.dist)}m ${g.bearing.toFixed(1)}°` : '-'}\n` +
+        `target ${S.venue?.name || '-'} ${g ? `${Math.round(g.dist)}m ${g.bearing.toFixed(1)}°` : ''}\n` +
         `heading ${S.heading == null ? '-' : S.heading.toFixed(1)} elev ${S.elev == null ? '-' : S.elev.toFixed(1)}\n` +
-        `dh ${dh.toFixed(1)} dv ${dv.toFixed(1)} image ${S.towerVisible} prog ${S.prog.toFixed(2)}`;
+        `dh ${dh.toFixed(1)} dv ${dv.toFixed(1)} image ${S.landmarkVisible} prog ${S.prog.toFixed(2)}`;
     }
     if (S.prog >= 1) onFound(g);
   }
@@ -327,12 +401,13 @@
   }
   function resetSearch() {
     clearTimeout(hideHudTimer);
-    S.found = false; S.prog = 0; S.towerVisible = false; S.anchor = null;
+    S.found = false; S.prog = 0; S.landmarkVisible = false; S.anchor = null;
+    updateVenue();
     lastSample = -Infinity;
     flip.disabled = !selfie();
     swap.disabled = true;
     Object.values(chars).forEach(c => { c.el.classList.remove('on'); c.alpha = 0; });
-    hud.classList.remove('hidden'); shutter.disabled = true; setHint('hintSearch');
+    hud.classList.remove('hidden'); shutter.disabled = true;
   }
   function burst() {
     const b = $('#burst'); b.innerHTML = '';
@@ -490,19 +565,12 @@
     spacedText(ctx, 'TOKYO', w / 2, 17 * u, 1.6 * u);
     ctx.font = `700 ${7.2 * u}px "Cormorant Garamond", serif`;
     spacedText(ctx, 'CHRISTMAS MARKET', w / 2, 24.5 * u, 0.35 * u);
-    // 2026 in 芝公園
+    // タイトル下に撮影した会場を入れる。GPSを取得中は年号を表示する。
     const y3 = 31.5 * u;
-    ctx.font = `700 ${4.6 * u}px "Cormorant Garamond", serif`; const p1 = '2026 ';
-    ctx.font = `italic 600 ${4.6 * u}px "Cormorant Garamond", serif`; const p2 = 'in ';
-    ctx.font = `700 ${4.2 * u}px "Zen Maru Gothic", sans-serif`; const p3 = '芝公園';
-    const m1 = (() => { ctx.font = `700 ${4.6 * u}px "Cormorant Garamond", serif`; return ctx.measureText(p1).width; })();
-    const m2 = (() => { ctx.font = `italic 600 ${4.6 * u}px "Cormorant Garamond", serif`; return ctx.measureText(p2).width; })();
-    const m3 = (() => { ctx.font = `700 ${4.2 * u}px "Zen Maru Gothic", sans-serif`; return ctx.measureText(p3).width + 0.6 * u * 2; })();
-    let x = w / 2 - (m1 + m2 + m3) / 2; ctx.textAlign = 'left';
-    ctx.font = `700 ${4.6 * u}px "Cormorant Garamond", serif`; ctx.fillStyle = '#FDF3E3'; ctx.fillText(p1, x, y3); x += m1;
-    ctx.font = `italic 600 ${4.6 * u}px "Cormorant Garamond", serif`; ctx.fillStyle = '#D8B66A'; ctx.fillText(p2, x, y3); x += m2;
-    ctx.font = `700 ${4.2 * u}px "Zen Maru Gothic", sans-serif`; ctx.fillStyle = '#FDF3E3';
-    for (const ch of p3) { ctx.fillText(ch, x, y3); x += ctx.measureText(ch).width + 0.6 * u; }
+    const caption = S.venue ? `2026 in ${S.venue.name}` : '2026';
+    ctx.font = `700 ${4.2 * u}px "Zen Maru Gothic", sans-serif`;
+    ctx.fillStyle = '#FDF3E3';
+    ctx.fillText(caption, w / 2, y3);
     // 区切り線
     ctx.textAlign = 'center';
     ctx.strokeStyle = 'rgba(243,223,162,0.8)'; ctx.lineWidth = 0.2 * u;
@@ -604,7 +672,10 @@
   }
   $('#btn-external').addEventListener('click', openExternalBrowser);
   externalAr.addEventListener('click', openExternalBrowser);
-  if (TEST) $('#btn-force').addEventListener('click', () => { S.prog = 1; onFound(towerGeometry()); });
+  if (TEST) $('#btn-force').addEventListener('click', () => {
+    selectVenue(S.venue || testVenue);
+    onFound(null);
+  });
   $('#btn-reset').addEventListener('click', resetSearch);
   flip.addEventListener('click', async () => {
     if (flip.disabled || (!S.found && !selfie())) return;
@@ -646,7 +717,11 @@
   });
   $('#btn-retake').addEventListener('click', () => { show('screen-ar'); renderFrameOverlay(); });
 
-  async function dataUrlToFile(d) { const b = await (await fetch(d)).blob(); return new File([b], 'tcm2026_shiba.jpg', { type: 'image/jpeg' }); }
+  async function dataUrlToFile(d) {
+    const name = `tcm2026_${S.venue.id}.jpg`;
+    const blob = await (await fetch(d)).blob();
+    return new File([blob], name, { type: 'image/jpeg' });
+  }
   $('#btn-share').addEventListener('click', async () => {
     log('share_tap');
     try {
@@ -662,7 +737,7 @@
       } catch (e) { /* fallthrough */ }
     }
     if (!S.inClient) { // 通常ブラウザならダウンロード
-      const a = document.createElement('a'); a.href = S.lastPhoto; a.download = 'tcm2026_shiba.jpg'; a.click();
+      const a = document.createElement('a'); a.href = S.lastPhoto; a.download = S.lastPhotoFile.name; a.click();
     }
     toast(T('shareFallback'));
   });

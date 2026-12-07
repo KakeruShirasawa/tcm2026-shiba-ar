@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0E1A33">
 <meta name="robots" content="noindex">
-<title>TOKYO CHRISTMAS MARKET 2026 in 芝公園｜ARフォトフレーム</title>
+<title>東京クリスマスマーケット2026｜ARフォトフレーム</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <div id="app">
@@ -22,15 +22,15 @@
       <h1 class="logo">
         <span class="l1">TOKYO</span>
         <span class="l2">CHRISTMAS MARKET</span>
-        <span class="l3">2026 <em>in</em> 芝公園</span>
+        <span class="l3">2026 <em>in</em> 芝公園・新豊洲</span>
       </h1>
       <div class="start-chars" aria-hidden="true">
         <img src="fairy_front.webp?v=7" class="sc-fairy" alt="">
         <img src="reindeer_front.webp?v=7" class="sc-reindeer" alt="">
       </div>
-      <p class="lead" data-copy="startLead">東京タワーにスマホをかざすと、<br>森の仲間たちが会いにきてくれるよ。</p>
-      <button id="btn-start" class="btn-gold" data-copy="startButton">東京タワーをさがす</button>
-      <p class="note" data-copy="startNote">カメラ・位置情報・センサーの利用を許可してください。<br>位置情報は東京タワーの方角判定にのみ使用します。</p>
+      <p class="lead" data-copy="startLead">芝公園は東京タワー、新豊洲はクリスマスピラミッド。<br>会場の目印を映して、くしゅまるたちと写真を撮ろう。</p>
+      <button id="btn-start" class="btn-gold" data-copy="startButton">まほうのカメラを開く</button>
+      <p class="note" data-copy="startNote">カメラ・位置情報・センサーの利用を許可してください。<br>位置情報は会場と目印の方向を判定するために使います。</p>
       <button id="btn-external" class="btn-ghost small" hidden>端末のブラウザで開く</button>
     </div>
   </section>
@@ -49,9 +49,9 @@
     <div id="hud">
       <div id="finder">
         <div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="track"/><circle id="ring-prog" cx="50" cy="50" r="44" class="prog"/></svg>
-          <div id="arrow"><svg viewBox="0 0 40 40"><path d="M20 6 L33 24 H24 V34 H16 V24 H7 Z" fill="currentColor"/></svg><span class="tw">🗼</span></div>
+          <div id="arrow" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 6 L33 24 H24 V34 H16 V24 H7 Z" fill="currentColor"/></svg><span id="target-icon" class="tw"></span></div>
         </div>
-        <p id="hint" data-copy="hintSearch">東京タワーの方へスマホを向けてね</p>
+        <p id="hint" data-copy="hintLocate">現在地を確認しています</p>
       </div>
       <button id="btn-force" class="btn-ghost small" hidden>テスト：出現させる</button>
       <button id="btn-external-ar" class="btn-ghost small" hidden>端末のブラウザで開く</button>
@@ -95,7 +95,7 @@
 </div>
 
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="config.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="config.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
