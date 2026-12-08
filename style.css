@@ -42,7 +42,6 @@ button{font:inherit;cursor:pointer;border:0}
 .venue-card:disabled{opacity:.69;cursor:wait}
 .note{font-size:11px;line-height:1.7;opacity:.72}
 .note.start-note{font-size:12px;opacity:.9}
-.note.credit{opacity:.82}
 .note.small{font-size:11px}
 .btn-gold{background:linear-gradient(180deg,var(--gold2),var(--gold));color:var(--navy);font-weight:700;font-size:16px;
   padding:15px 34px;border-radius:999px;box-shadow:0 6px 24px rgba(216,182,106,.35),inset 0 1px 0 #fff8;min-width:240px}
