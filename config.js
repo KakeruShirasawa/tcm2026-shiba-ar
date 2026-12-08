@@ -11,6 +11,11 @@ window.TCM_CONFIG = {
 
   // LINE Developers で発行した LIFF ID（未設定ならLINE外の通常ブラウザとして動作）
   LIFF_ID: '2006638734-zJxtu6M7',
+  MINI_APP_LIFF_IDS: {
+    development: '2013069600-8tDdJtRy',
+    review: '2013069601-FaiB2zby',
+    production: '2013069602-VXeq0dOL'
+  },
 
   // GAS Webアプリ（/exec）のURL（未設定ならログ送信・写真送信は行わない）
   GAS_URL: '',

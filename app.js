@@ -12,6 +12,9 @@
     return;
   }
   const Q = new URLSearchParams(location.search);
+  const miniApp = Q.get('miniapp');
+  const miniAppLiffId = Object.prototype.hasOwnProperty.call(C.MINI_APP_LIFF_IDS || {}, miniApp)
+    ? C.MINI_APP_LIFF_IDS[miniApp] : '';
   const TEST = C.ENV === 'test';
   const DEBUG = TEST && Q.has('debug');
   const $ = (s) => document.querySelector(s);
@@ -115,9 +118,10 @@
 
   // ---------- LIFF ----------
   async function initLiff() {
-    if (!C.LIFF_ID || !window.liff) return;
+    const liffId = miniAppLiffId || C.LIFF_ID;
+    if (!liffId || !window.liff) return;
     try {
-      await liff.init({ liffId: C.LIFF_ID });
+      await liff.init({ liffId });
       S.liffReady = true; S.inClient = liff.isInClient();
       if (S.inClient && C.GAS_URL && liff.isLoggedIn()) {
         $('#photo-consent').hidden = false;
@@ -769,7 +773,8 @@
   for (const { button, venue } of venueButtons) button.addEventListener('click', () => start(venue));
   for (const button of changeButtons) button.addEventListener('click', returnToVenueChoice);
   function openExternalBrowser() {
-    liff.openWindow({ url: location.origin + location.pathname, external: true });
+    const miniAppQuery = miniAppLiffId ? `?miniapp=${encodeURIComponent(miniApp)}` : '';
+    liff.openWindow({ url: location.origin + location.pathname + miniAppQuery, external: true });
   }
   $('#btn-external').addEventListener('click', openExternalBrowser);
   externalAr.addEventListener('click', openExternalBrowser);

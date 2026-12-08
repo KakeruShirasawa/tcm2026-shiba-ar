@@ -22,9 +22,9 @@
 
 撮影画面の「ポーズ」を1回押すごとに、くしゅまると相棒が正面、手を振る、横向き、見上げる、笑顔の順で切り替わります。プレビューと保存画像には同じ公式イラストを使用します。
 
-## LINE LIFF
+## LINEミニアプリとLIFF
 
-[来場者向けのLINE起動URL](https://liff.line.me/2006638734-zJxtu6M7)を発行しました。東京クリスマスマーケット公式アカウントと同じプロバイダーの公開済みLINEログインチャネルを使用しています。エンドポイントは上記の公開ページ、画面サイズはFull、スコープは `openid` です。
+[くしゅまるARフォトのLINEミニアプリ](https://miniapp.line.me/2013069602-VXeq0dOL)と[従来のLINE起動URL](https://liff.line.me/2006638734-zJxtu6M7)から、同じARを利用できます。ミニアプリの各エンドポイントでは `miniapp` クエリで `development`、`review`、`production` のLIFF IDを選びます。通常の公開ページは配布済みのLIFF IDを使います。
 
 ## GAS連携を設定する場合
 
