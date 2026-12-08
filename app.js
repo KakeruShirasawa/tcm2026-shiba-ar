@@ -1,6 +1,6 @@
 /* =========================================================
  * TCM 2026 ARフォトフレーム
- *  - 現在地で会場を判別し、東京タワーまたはクリスマスピラミッドを検知して撮影を解放
+ *  - 選んだ会場で東京タワーまたはクリスマスピラミッドを検知して撮影を解放
  *  - 出現：くしゅまると相棒
  *  - 撮影：映像＋キャラ＋フレームを1枚に合成
  * ========================================================= */
@@ -14,7 +14,6 @@
   const Q = new URLSearchParams(location.search);
   const TEST = C.ENV === 'test';
   const DEBUG = TEST && Q.has('debug');
-  const testVenue = TEST ? (C.VENUES.find(venue => venue.id === Q.get('venue')) || C.VENUES[0]) : null;
   const $ = (s) => document.querySelector(s);
   const D2R = Math.PI / 180, R2D = 180 / Math.PI;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -35,7 +34,7 @@
     sessionId: Math.random().toString(36).slice(2) + Date.now().toString(36),
     liffReady: false, inClient: false,
     stream: null,
-    venue: null, pos: null, posAcc: null, locationDenied: false,
+    venue: null, nearbyVenue: null, pos: null, posAcc: null, locationDenied: false,
     heading: null, elev: null, compassPoor: false, motionAllowed: true,
     landmarkVisible: false, prog: 0, found: false,
     anchor: null,            // 発見時の heading/elev
@@ -165,24 +164,42 @@
     S.heading = S.heading == null ? heading : normalizeHeading(S.heading + angDiff(heading, S.heading) * 0.25);
     S.elev = S.elev == null ? elev : lerp(S.elev, elev, 0.25);
   }
+  let watchId = null;
   function startSensors() {
-    window.addEventListener('deviceorientationabsolute', onOrientation, true);
-    window.addEventListener('deviceorientation', onOrientation, true);
+    if (S.venue.tower) {
+      window.addEventListener('deviceorientationabsolute', onOrientation, true);
+      window.addEventListener('deviceorientation', onOrientation, true);
+    }
     if (navigator.geolocation) {
-      navigator.geolocation.watchPosition(p => {
+      watchId = navigator.geolocation.watchPosition(p => {
         S.pos = { lat: p.coords.latitude, lng: p.coords.longitude };
         S.posAcc = p.coords.accuracy;
         S.locationDenied = false;
-        updateVenue();
+        S.nearbyVenue = hasUsablePosition()
+          ? C.VENUES.find(venue => distanceAndBearing(S.pos, venue.center).dist <= C.DETECT.venueRadius) || null
+          : null;
       }, err => {
         S.pos = null;
         S.posAcc = null;
+        S.nearbyVenue = null;
         S.locationDenied = err.code === 1;
-        updateVenue();
       }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
     } else {
       S.locationDenied = true;
     }
+  }
+  function stopSensors() {
+    if (watchId != null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    window.removeEventListener('deviceorientationabsolute', onOrientation, true);
+    window.removeEventListener('deviceorientation', onOrientation, true);
+    S.pos = null;
+    S.posAcc = null;
+    S.nearbyVenue = null;
+    S.locationDenied = false;
+    S.heading = null;
+    S.elev = null;
+    S.compassPoor = false;
   }
   function hasUsablePosition() {
     return !!S.pos && Number.isFinite(S.posAcc) && S.posAcc <= C.DETECT.maxPositionError;
@@ -201,13 +218,6 @@
     const elevTop = Math.atan2(to.height - 1.5, dist) * R2D;
     const elevDeck = Math.atan2(to.deckHeight - 1.5, dist) * R2D;
     return { bearing, dist, elevTop, elevDeck };
-  }
-  function updateVenue() {
-    if (S.found) return;
-    const venue = hasUsablePosition()
-      ? C.VENUES.find(item => distanceAndBearing(S.pos, item.center).dist <= C.DETECT.venueRadius)
-      : null;
-    selectVenue(venue || null);
   }
   function selectVenue(venue) {
     if (S.venue === venue) return;
@@ -330,13 +340,14 @@
   const RING_LEN = 276.5;
   let hideHudTimer;
   function setHint(key) {
-    const message = T(key).replace('{landmark}', S.venue?.landmark || '目印');
+    const message = T(key).replace('{landmark}', S.venue?.landmark || '目印').replace('{venue}', S.nearbyVenue?.name || '');
     if (hintEl.textContent !== message) hintEl.textContent = message;
   }
 
   function detect(now, dt) {
-    const pyramid = !!S.venue && !S.venue.tower;
-    const g = S.venue?.tower ? towerGeometry(S.venue.tower) : null;
+    const here = !!S.venue && S.venue === S.nearbyVenue;
+    const pyramid = here && !S.venue.tower;
+    const g = here && S.venue.tower ? towerGeometry(S.venue.tower) : null;
     const canGuide = !!g && S.heading != null && !selfie();
     const dh = canGuide ? angDiff(g.bearing, S.heading) : 0;
     const low = canGuide ? g.elevDeck - C.DETECT.elevMargin : 0;
@@ -360,7 +371,7 @@
     externalAr.hidden = !(S.inClient && (S.locationDenied || motionUnavailable));
     if (S.locationDenied) setHint('hintLocationPermission');
     else if (!hasUsablePosition()) setHint('hintLocate');
-    else if (!S.venue) setHint('hintFar');
+    else if (!here) setHint(S.nearbyVenue ? 'hintOtherVenue' : 'hintFar');
     else if (selfie()) setHint('hintRearCamera');
     else if (g && S.compassPoor) setHint('hintCompass');
     else if (motionUnavailable) setHint('hintNoSensor');
@@ -402,7 +413,6 @@
   function resetSearch() {
     clearTimeout(hideHudTimer);
     S.found = false; S.prog = 0; S.landmarkVisible = false; S.anchor = null;
-    updateVenue();
     lastSample = -Infinity;
     flip.disabled = !selfie();
     swap.disabled = true;
@@ -626,33 +636,41 @@
   }
 
   // ---------- main loop ----------
-  let last = performance.now(), running = false;
+  let last = performance.now(), running = false, frameRequest = null;
   function loop(now) {
     if (!running) return;
     const dt = Math.min((now - last) / 1000, 0.1); last = now;
     if (!S.found) detect(now, dt);
     animateChars(now);
-    requestAnimationFrame(loop);
+    frameRequest = requestAnimationFrame(loop);
   }
 
   // ---------- flows ----------
-  async function start() {
-    const btn = $('#btn-start'); btn.disabled = true;
-    S.motionAllowed = await requestMotionPermission();
+  const venueButtons = C.VENUES.map(venue => ({ venue, button: $(`#start-${venue.id}`) }));
+  const changeButtons = [$('#btn-change-venue'), $('#btn-result-venue')];
+
+  function enableVenueChoice(enabled) {
+    for (const { button } of venueButtons) button.disabled = !enabled;
+  }
+  async function start(venue) {
+    enableVenueChoice(false);
+    $('#btn-external').hidden = true;
+    S.motionAllowed = !venue.tower || await requestMotionPermission();
     try { selectPose(0, await loadPose(0)); }
     catch (e) {
-      btn.disabled = false;
+      enableVenueChoice(true);
       toast('キャラクター画像を読み込めませんでした。もう一度お試しください。', 4000);
       return;
     }
-    try { await startCamera(); }
+    try { await startCamera('environment'); }
     catch (e) {
-      btn.disabled = false;
+      enableVenueChoice(true);
       if (S.inClient) $('#btn-external').hidden = false;
       toast('カメラを起動できませんでした。設定をご確認ください。', 4000);
       log('camera_error', { msg: String(e && e.name) });
       return;
     }
+    selectVenue(venue);
     startSensors();
     await Promise.all([
       document.fonts.load('700 40px "Cormorant Garamond"'), document.fonts.load('italic 600 40px "Cormorant Garamond"'),
@@ -662,24 +680,42 @@
     flip.disabled = !selfie();
     if (TEST) $('#btn-force').hidden = false;
     S.t0 = performance.now();
-    running = true; last = performance.now(); requestAnimationFrame(loop);
+    running = true; last = performance.now(); frameRequest = requestAnimationFrame(loop);
     log('start', { motionOk: S.motionAllowed });
   }
 
-  $('#btn-start').addEventListener('click', start);
+  function returnToVenueChoice() {
+    if (!running) return;
+    running = false;
+    cancelAnimationFrame(frameRequest);
+    stopSensors();
+    if (S.stream) S.stream.getTracks().forEach(track => track.stop());
+    S.stream = null;
+    video.srcObject = null;
+    S.lastPhoto = S.lastPhotoFile = S.lastPhotoUrl = null;
+    $('#result-img').removeAttribute('src');
+    clearTimeout(toastTimer);
+    toastEl.classList.remove('show');
+    const lastChoice = venueButtons.find(item => item.venue === S.venue);
+    show('screen-start');
+    resetSearch();
+    selectVenue(null);
+    enableVenueChoice(true);
+    lastChoice.button.focus();
+  }
+  for (const { button, venue } of venueButtons) button.addEventListener('click', () => start(venue));
+  for (const button of changeButtons) button.addEventListener('click', returnToVenueChoice);
   function openExternalBrowser() {
     liff.openWindow({ url: location.origin + location.pathname, external: true });
   }
   $('#btn-external').addEventListener('click', openExternalBrowser);
   externalAr.addEventListener('click', openExternalBrowser);
-  if (TEST) $('#btn-force').addEventListener('click', () => {
-    selectVenue(S.venue || testVenue);
-    onFound(null);
-  });
+  if (TEST) $('#btn-force').addEventListener('click', () => onFound(null));
   $('#btn-reset').addEventListener('click', resetSearch);
   flip.addEventListener('click', async () => {
     if (flip.disabled || (!S.found && !selfie())) return;
     flip.disabled = true;
+    changeButtons.forEach(button => { button.disabled = true; });
     const next = S.facing === 'user' ? 'environment' : 'user';
     try {
       await startCamera(next);
@@ -688,7 +724,10 @@
       toast(S.facing === 'user' ? T('toastSelfie') : T('toastBack'), 1800);
       log('flip', { facing: S.facing });
     } catch (e) { toast('カメラを切り替えられませんでした'); try { await startCamera(S.facing); } catch (_) {} }
-    finally { flip.disabled = !S.found && !selfie(); }
+    finally {
+      flip.disabled = !S.found && !selfie();
+      changeButtons.forEach(button => { button.disabled = false; });
+    }
   });
   swap.addEventListener('click', async () => {
     if (swap.disabled || shutter.disabled) return;
@@ -704,6 +743,7 @@
   shutter.addEventListener('click', async () => {
     if (!S.found || shutter.disabled) return;
     shutter.disabled = true;
+    changeButtons.forEach(button => { button.disabled = true; });
     const fl = document.createElement('div'); fl.className = 'flash'; $('#screen-ar').appendChild(fl); setTimeout(() => fl.remove(), 400);
     try {
       S.lastPhoto = capture();
@@ -713,7 +753,10 @@
       $('#result-img').src = S.lastPhoto; $('#result-msg').textContent = '';
       show('screen-result'); log('capture', { pose: S.pose });
     } catch (e) { toast('撮影できませんでした。もう一度お試しください。'); }
-    finally { shutter.disabled = !S.found; }
+    finally {
+      shutter.disabled = !S.found;
+      changeButtons.forEach(button => { button.disabled = false; });
+    }
   });
   $('#btn-retake').addEventListener('click', () => { show('screen-ar'); renderFrameOverlay(); });
 

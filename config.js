@@ -45,9 +45,6 @@ window.TCM_CONFIG = {
   // 文言（Geminiで最終化した文章をここに差し替え）
   COPY: {
     // ---- 文章：Gemini作成（2026/10/06）→ Claudeで文字数・仕様に合わせ微調整 ----
-    startLead: '芝公園は東京タワー、新豊洲はクリスマスピラミッド。<br>会場の目印を映して、くしゅまるたちと写真を撮ろう。',
-    startButton: 'まほうのカメラを開く',
-    startNote: 'カメラ・位置情報・センサーの利用を許可してください。<br>位置情報は会場と目印の方向を判定するために使います。',
     hintSearch: '{landmark}を画面中央に入れてください',
     hintPyramid: 'クリスマスピラミッドの羽根と段を、画面中央に入れてください',
     hintTurnLeft: 'もう少し左をのぞいてみて',
@@ -56,7 +53,8 @@ window.TCM_CONFIG = {
     hintDown: 'もう少しカメラを下げてみて',
     hintAlmost: 'あと少し……見つかりそうです！',
     hintFound: '見つけた！冬の仲間と一緒に写真を撮ろう',
-    hintFar: '芝公園または新豊洲の会場でお試しください',
+    hintFar: '選んだ会場の中でお試しください',
+    hintOtherVenue: '現在地は{venue}会場です。会場を選び直してください',
     hintLocate: '現在地を確認しています。空が見える場所でお試しください',
     hintLocationPermission: '設定で位置情報の利用を許可して、開き直してください',
     hintNoSensor: '向きを取得できません。設定でモーションセンサーの利用をご確認ください',

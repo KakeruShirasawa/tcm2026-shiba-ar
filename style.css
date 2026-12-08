@@ -12,24 +12,37 @@ button{font:inherit;cursor:pointer;border:0}
 .screen.active{display:block}
 
 /* ---------- start ---------- */
-#screen-start{background:
-  linear-gradient(180deg,rgba(14,26,51,0) 22%,rgba(14,26,51,.55) 42%,rgba(14,26,51,.72) 70%,rgba(14,26,51,.88) 100%),
-  url(start_bg.webp) center top/cover no-repeat,var(--navy);overflow:hidden}
-.start-inner{position:relative;z-index:2;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
-  padding:calc(env(safe-area-inset-top) + 24px) 24px calc(env(safe-area-inset-bottom) + 28px);text-align:center;gap:12px}
+#screen-start{background:radial-gradient(ellipse at 50% 14%,#263e65 0%,var(--navy) 58%,#091326 100%);overflow-y:auto}
+.start-inner{position:relative;z-index:2;width:min(100%,466px);min-height:100%;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:calc(env(safe-area-inset-top) + 26px) 18px calc(env(safe-area-inset-bottom) + 22px);text-align:center;gap:12px}
 .eyebrow{font-family:var(--serif);letter-spacing:.35em;font-size:12px;color:var(--gold)}
 .logo{font-family:var(--serif);font-weight:700;line-height:1;color:var(--gold2);
   text-shadow:0 2px 14px rgba(0,0,0,.6),0 0 18px rgba(243,223,162,.35)}
 .logo span{display:block}
 .logo .l1{font-size:22px;letter-spacing:.42em;margin-left:.42em}
-.logo .l2{font-size:30px;letter-spacing:.06em;margin-top:6px}
-.logo .l3{font-family:var(--round);font-size:20px;letter-spacing:.12em;margin-top:12px;color:var(--cream)}
-.logo em{font-family:var(--serif);font-style:italic;color:var(--gold)}
-.start-chars{position:relative;width:220px;height:min(170px,20vh);margin:2px 0}
-.sc-fairy{position:absolute;width:min(58px,7vh);left:6px;top:5px;animation:float 3.2s ease-in-out infinite}
-.sc-reindeer{position:absolute;height:100%;right:6px;bottom:0;animation:hop 2.4s ease-in-out infinite;transform-origin:50% 100%}
-.lead{font-size:15px;line-height:1.8}
+.logo .l2{font-size:clamp(23px,7.7vw,30px);letter-spacing:.06em;margin-top:6px}
+.logo .l3{font-size:22px;letter-spacing:.19em;margin-top:8px;color:var(--cream)}
+.start-chars{position:relative;width:126px;height:clamp(61px,11vh,95px);margin:2px 0}
+.sc-fairy{position:absolute;width:43px;left:0;top:0;animation:float 3.2s ease-in-out infinite}
+.sc-reindeer{position:absolute;height:100%;right:0;bottom:0;animation:hop 2.4s ease-in-out infinite;transform-origin:50% 100%}
+.lead{font-size:16px;font-weight:700;line-height:1.45}
+.venue-options{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.venue-card{position:relative;isolation:isolate;display:flex;align-items:flex-end;justify-content:center;min-height:clamp(148px,26vh,230px);overflow:hidden;
+  border:1px solid #d8b66ab8;border-radius:15px;background:#142341;color:var(--cream);box-shadow:0 7px 20px #050d1e75;text-align:center}
+.venue-card img,.venue-card::before{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.venue-card img{object-fit:cover}
+.venue-card .venue-tower{object-position:center 25%}
+.venue-card .venue-pyramid{object-position:center 28%}
+.venue-card::before{content:'';z-index:0;background:linear-gradient(180deg,transparent 40%,#07132be8 81%,#081227 100%)}
+.venue-card-copy{position:relative;display:grid;gap:3px;width:100%;padding:10px 3px 12px;line-height:1.24}
+.venue-card-copy strong{font-size:clamp(19px,5.7vw,25px);color:var(--gold2)}
+.venue-card-copy span{font-size:clamp(11px,3.4vw,14px)}
+.venue-card:active{transform:scale(.985)}
+.venue-card:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
+.venue-card:disabled{opacity:.69;cursor:wait}
 .note{font-size:11px;line-height:1.7;opacity:.72}
+.note.start-note{font-size:12px;opacity:.9}
+.note.credit{opacity:.82}
 .note.small{font-size:11px}
 .btn-gold{background:linear-gradient(180deg,var(--gold2),var(--gold));color:var(--navy);font-weight:700;font-size:16px;
   padding:15px 34px;border-radius:999px;box-shadow:0 6px 24px rgba(216,182,106,.35),inset 0 1px 0 #fff8;min-width:240px}
@@ -67,8 +80,8 @@ button{font:inherit;cursor:pointer;border:0}
 @keyframes burst{from{transform:translate(0,0) scale(1);opacity:1}to{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}}
 
 #hud{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top) + 21%);display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none;transition:opacity .5s}
-#hud.hidden{opacity:0}
-#hud button{pointer-events:auto}
+#hud.hidden{opacity:0;visibility:hidden}
+#hud:not(.hidden) button{pointer-events:auto}
 #finder{display:flex;flex-direction:column;align-items:center;gap:10px}
 .ring{position:relative;width:96px;height:96px}
 .ring svg{width:100%;height:100%;transform:rotate(-90deg)}

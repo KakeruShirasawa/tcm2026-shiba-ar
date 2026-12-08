@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <div id="app">
@@ -22,16 +22,26 @@
       <h1 class="logo">
         <span class="l1">TOKYO</span>
         <span class="l2">CHRISTMAS MARKET</span>
-        <span class="l3">2026 <em>in</em> 芝公園・新豊洲</span>
+        <span class="l3">2026</span>
       </h1>
       <div class="start-chars" aria-hidden="true">
         <img src="fairy_front.webp?v=7" class="sc-fairy" alt="">
         <img src="reindeer_front.webp?v=7" class="sc-reindeer" alt="">
       </div>
-      <p class="lead" data-copy="startLead">芝公園は東京タワー、新豊洲はクリスマスピラミッド。<br>会場の目印を映して、くしゅまるたちと写真を撮ろう。</p>
-      <button id="btn-start" class="btn-gold" data-copy="startButton">まほうのカメラを開く</button>
-      <p class="note" data-copy="startNote">カメラ・位置情報・センサーの利用を許可してください。<br>位置情報は会場と目印の方向を判定するために使います。</p>
+      <p id="venue-choice" class="lead">会場を選んでカメラを開く</p>
+      <div class="venue-options" role="group" aria-labelledby="venue-choice">
+        <button id="start-shiba" class="venue-card" type="button">
+          <img class="venue-tower" src="start_bg.webp" alt="">
+          <span class="venue-card-copy"><strong>芝公園</strong><span>東京タワー</span></span>
+        </button>
+        <button id="start-shintoyosu" class="venue-card" type="button">
+          <img class="venue-pyramid" src="shintoyosu-pyramid.webp?v=9" alt="">
+          <span class="venue-card-copy"><strong>新豊洲</strong><span>クリスマスピラミッド</span></span>
+        </button>
+      </div>
+      <p class="note start-note">カメラと位置情報の利用を許可してください。<br>芝公園では方位センサーも使用します。</p>
       <button id="btn-external" class="btn-ghost small" hidden>端末のブラウザで開く</button>
+      <p class="note credit">制作協力 ChatGPT</p>
     </div>
   </section>
 
@@ -55,6 +65,7 @@
       </div>
       <button id="btn-force" class="btn-ghost small" hidden>テスト：出現させる</button>
       <button id="btn-external-ar" class="btn-ghost small" hidden>端末のブラウザで開く</button>
+      <button id="btn-change-venue" class="btn-ghost small" type="button">会場を選び直す</button>
     </div>
 
     <div id="controls">
@@ -85,6 +96,7 @@
         <button id="btn-send" class="btn-gold" data-copy="sendButton" hidden>LINEに送る</button>
         <button id="btn-share" class="btn-ghost" data-copy="shareButton">シェア・保存</button>
         <button id="btn-retake" class="btn-ghost" data-copy="retakeButton">もう一度撮る</button>
+        <button id="btn-result-venue" class="btn-ghost" type="button">会場を選び直す</button>
       </div>
       <p id="result-msg" class="note"></p>
     </div>
@@ -95,7 +107,7 @@
 </div>
 
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="config.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="config.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
