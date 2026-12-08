@@ -34,6 +34,7 @@ window.TCM_CONFIG = {
   // 判定パラメータ
   DETECT: {
     headingTolerance: 12,   // 方位の許容誤差（度）
+    towerViewTolerance: 40, // 画面端の塔も画像から探す方位範囲（度）
     elevMargin: 10,         // メインデッキから先端までの仰角に加える余裕（度）
     magneticDeclination: -7.7, // 東京付近の磁北は真北の西約7度40分（国土地理院）
     maxPositionError: 75,   // 現在地の許容誤差（m）
@@ -59,7 +60,7 @@ window.TCM_CONFIG = {
     hintLocationPermission: '設定で位置情報の利用を許可して、開き直してください',
     hintNoSensor: '向きを取得できません。設定でモーションセンサーの利用をご確認ください',
     hintCompass: 'コンパスを調整するため、スマートフォンをゆっくり8の字に動かしてください',
-    hintRearCamera: '背面カメラに切り替えて{landmark}を探してください',
+    hintRearCamera: '右下の「外カメラに切替」を押して{landmark}を探してください',
     toastFound: 'あらわれました！好きな角度で撮影できます',
     resultSaveNote: '画像を長押しするとスマートフォンに保存できます',
     consentLabel: '写真のLINEトークへの送信と、主催者による一定期間の保管に同意します',
@@ -71,6 +72,6 @@ window.TCM_CONFIG = {
     sendNeedConsent: '同意にチェックを入れて進んでね',
     shareFallback: '画像を長押しして「写真に追加」を選んでね',
     toastSelfie: '自撮りモード：仲間たちと一緒に写ろう',
-    toastBack: '通常カメラにもどりました'
+    toastBack: '外カメラに切り替えました'
   }
 };

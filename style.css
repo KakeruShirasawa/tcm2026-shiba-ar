@@ -70,6 +70,7 @@ button{font:inherit;cursor:pointer;border:0}
 .btn-round svg{display:block;margin:auto}
 .btn-round:disabled{opacity:.35;cursor:default}
 .btn-round.pose-button{display:grid;align-content:center;gap:2px;width:74px;height:48px;border-radius:24px;font-size:12px;line-height:1.2;text-align:center}
+.btn-round.flip-button{display:grid;place-content:center;gap:2px;width:104px;min-height:52px;border-radius:20px;font-size:11px;font-weight:700;line-height:1.2;touch-action:manipulation;background:rgba(14,26,51,.88)}
 #pose-label{color:var(--ink);font-size:10px}
 #stage{position:absolute;inset:0;overflow:hidden}
 .char{position:absolute;left:0;top:0;opacity:0;pointer-events:none;will-change:transform,opacity;touch-action:none;user-select:none;-webkit-user-drag:none}
@@ -84,7 +85,7 @@ button{font:inherit;cursor:pointer;border:0}
 #hud:not(.hidden) button{pointer-events:auto}
 #finder{display:flex;flex-direction:column;align-items:center;gap:10px}
 .ring{position:relative;width:96px;height:96px}
-.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring > svg{width:100%;height:100%;transform:rotate(-90deg)}
 .ring .track{fill:rgba(14,26,51,.35);stroke:rgba(255,255,255,.35);stroke-width:4}
 .ring .prog{fill:none;stroke:var(--gold2);stroke-width:5;stroke-linecap:round;stroke-dasharray:276.5;stroke-dashoffset:276.5;transition:stroke-dashoffset .2s}
 #arrow{position:absolute;inset:0;display:grid;place-items:center;color:var(--gold2);transition:transform .15s}

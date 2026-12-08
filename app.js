@@ -36,10 +36,10 @@
     stream: null,
     venue: null, nearbyVenue: null, pos: null, posAcc: null, locationDenied: false,
     heading: null, elev: null, compassPoor: false, motionAllowed: true,
-    landmarkVisible: false, prog: 0, found: false,
+    landmarkVisible: false, towerOffset: null, prog: 0, found: false,
     anchor: null,            // 発見時の heading/elev
     view: { x: 0, y: 0 },    // 平滑化した視点オフセット(px)
-    pose: 0, facing: 'environment',
+    pose: 0, facing: 'user',
     t0: performance.now(),
     lastPhoto: null, lastPhotoFile: null, lastPhotoUrl: null
   };
@@ -231,13 +231,32 @@
 
   // ---------- camera ----------
   const video = $('#cam');
-  async function startCamera(facing = S.facing) {
-    if (S.stream) S.stream.getTracks().forEach(t => t.stop());
-    const constraints = { audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } } };
-    S.stream = await navigator.mediaDevices.getUserMedia(constraints);
-    // 実際に使われたカメラの向き（端末によっては指定どおりにならない）
-    const set = S.stream.getVideoTracks()[0].getSettings ? S.stream.getVideoTracks()[0].getSettings() : {};
-    S.facing = set.facingMode || facing;
+  function stopCamera() {
+    S.stream?.getTracks().forEach(track => track.stop());
+    S.stream = null;
+    video.srcObject = null;
+  }
+  async function startCamera(facing, switching = false) {
+    const previous = S.stream?.getVideoTracks()[0]?.getSettings?.();
+    stopCamera();
+    const constraints = mode => ({
+      audio: false, video: { facingMode: mode, width: { ideal: 1920 }, height: { ideal: 1080 } }
+    });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(constraints({ exact: facing }));
+    } catch (e) {
+      if (!['OverconstrainedError', 'NotFoundError'].includes(e.name)) throw e;
+      stream = await navigator.mediaDevices.getUserMedia(constraints({ ideal: facing }));
+    }
+    const settings = stream.getVideoTracks()[0]?.getSettings?.() || {};
+    if (switching && ((settings.facingMode && settings.facingMode !== facing) ||
+        (previous?.deviceId && settings.deviceId === previous.deviceId))) {
+      stream.getTracks().forEach(track => track.stop());
+      throw new Error('Requested camera is unavailable');
+    }
+    S.stream = stream;
+    S.facing = settings.facingMode || facing;
     video.srcObject = S.stream;
     video.classList.toggle('mirror', S.facing === 'user');
     await video.play().catch(() => {});
@@ -253,31 +272,58 @@
     return { x: (video.videoWidth - width) / 2, y: (video.videoHeight - height) / 2, width, height };
   }
 
-  // 東京タワーの縦長の色・光を確認する。単色や横一面の照明は候補にしない。
-  function hasTowerProfile(pixels) {
-    const bands = Array.from({ length: 6 }, () => Array(8).fill(0));
-
-    for (let row = 0; row < 48; row++) {
-      const offset = row * 48 * 4;
-      const left = offset + 3 * 4, right = offset + 44 * 4;
-      const bg = Math.max(pixels[left], pixels[left + 1], pixels[left + 2], pixels[right], pixels[right + 1], pixels[right + 2]);
-      const counts = Array(8).fill(0);
-      let total = 0;
-      for (let col = 0; col < 48; col++) {
-        const i = offset + col * 4;
+  // 両側の背景と明るさが異なる細い輪郭を、縦に連続して探す。
+  // 赤や白を必須にせず、昼の逆光や色が変わる照明でも同じ形を拾う。
+  function findTowerOffset(pixels) {
+    const size = 48, bandHeight = 6;
+    const bands = Array.from({ length: size / bandHeight }, () => new Uint8Array(size));
+    const brightness = new Float32Array(size);
+    for (let row = 0; row < size; row++) {
+      for (let col = 0; col < size; col++) {
+        const i = (row * size + col) * 4;
         const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
-        const warm = r > 85 && r > g * 1.22 && r > b * 1.32 && r - b > 32;
-        const lit = bg < 85 && Math.max(r, g, b) > Math.max(126, bg + 65);
-        if (warm || lit) { counts[Math.floor(col / 6)]++; total++; }
+        brightness[col] = 0.36 * r + 0.42 * g + 0.22 * b;
       }
-      if (total > 24) continue;
-      const band = bands[Math.floor(row / 8)];
-      counts.forEach((count, col) => { band[col] += count; });
+      for (let col = 2; col < size - 2; col++) {
+        const left = brightness[Math.max(0, col - 5)];
+        const right = brightness[Math.min(size - 1, col + 5)];
+        const a = brightness[col] - left, b = brightness[col] - right;
+        if (a * b > 0 && Math.min(Math.abs(a), Math.abs(b)) >= 13 && Math.abs(left - right) < 30) {
+          bands[Math.floor(row / bandHeight)][col]++;
+        }
+      }
     }
-    return Array.from({ length: 6 }, (_, i) => i + 1).some(col => {
-      const visibleBands = bands.filter(band => band[col - 1] + band[col] + band[col + 1] >= 5);
-      return visibleBands.length >= 3;
-    });
+    let best = null;
+    for (let col = 2; col < size - 2; col++) {
+      let score = 0, run = 0, weightedX = 0;
+      let narrow = size, wide = 0;
+      for (const band of bands) {
+        let peak = col;
+        for (let x = Math.max(2, col - 4); x <= Math.min(size - 3, col + 4); x++) {
+          if (band[x] > band[peak] || (band[x] === band[peak] && Math.abs(x - col) < Math.abs(peak - col))) peak = x;
+        }
+        if (band[peak] < 2) {
+          score = run = weightedX = 0;
+          narrow = size;
+          wide = 0;
+          continue;
+        }
+        // 幅が一定の街灯や支柱を除き、細い鉄塔と幅のある展望台を手がかりにする。
+        let width = 0;
+        for (let x = Math.max(2, peak - 5); x <= Math.min(size - 3, peak + 5); x++) {
+          if (band[x] >= 2) width++;
+        }
+        narrow = Math.min(narrow, width);
+        wide = Math.max(wide, width);
+        run++;
+        score += band[peak];
+        weightedX += peak * band[peak];
+        if (run >= 3 && score >= 13 && wide - narrow >= 2 && (!best || score > best.score)) {
+          best = { score, x: weightedX / score };
+        }
+      }
+    }
+    return best ? (best.x / (size - 1) - 0.5) * 2 : null;
   }
 
   // 木肌と照明の横幅を行ごとに測り、羽根の下でいったん細くなってから段が重なる形を探す。
@@ -326,17 +372,27 @@
     lastSample = now;
     const { x, y, width, height } = cameraCrop(innerWidth / innerHeight);
     const size = pyramid ? 96 : 48;
-    const inset = pyramid ? 0.10 : 0.22;
+    const inset = pyramid ? 0.10 : 0.02;
     if (sampleCv.width !== size) sampleCv.width = sampleCv.height = size;
-    sampleCtx.drawImage(video, x + width * inset, y + height * (pyramid ? 0.05 : 0.06),
-      width * (1 - inset * 2), height * (pyramid ? 0.86 : 0.78), 0, 0, size, size);
+    sampleCtx.drawImage(video, x + width * inset, y + height * (pyramid ? 0.05 : 0),
+      width * (1 - inset * 2), height * (pyramid ? 0.86 : 0.70), 0, 0, size, size);
     const pixels = sampleCtx.getImageData(0, 0, size, size).data;
-    S.landmarkVisible = pyramid ? hasPyramidProfile(pixels) : hasTowerProfile(pixels);
+    const offset = pyramid ? null : findTowerOffset(pixels);
+    if (offset != null && S.towerOffset != null && Math.abs(offset - S.towerOffset) > 0.25) S.prog = 0;
+    S.towerOffset = offset;
+    S.landmarkVisible = pyramid ? hasPyramidProfile(pixels)
+      : S.towerOffset != null && Math.abs(S.towerOffset) <= 0.46;
   }
 
   // ---------- detection & HUD ----------
   const ringProg = $('#ring-prog'), arrowEl = $('#arrow'), hintEl = $('#hint'), hud = $('#hud');
   const shutter = $('#btn-shutter'), flip = $('#btn-flip'), swap = $('#btn-swap'), externalAr = $('#btn-external-ar');
+  function updateFlipLabel() {
+    const label = selfie() ? '外カメラに切替' : 'インカメラに切替';
+    $('#flip-label').textContent = label;
+    flip.setAttribute('aria-label', label);
+  }
+  const guideAngles = { hintTurnLeft: -90, hintTurnRight: 90, hintUp: 0, hintDown: 180 };
   const RING_LEN = 276.5;
   let hideHudTimer;
   function setHint(key) {
@@ -353,33 +409,37 @@
     const low = canGuide ? g.elevDeck - C.DETECT.elevMargin : 0;
     const high = canGuide ? g.elevTop + C.DETECT.elevMargin : 0;
     const dv = canGuide ? clamp(S.elev, low, high) - S.elev : 0;
-    const aligned = canGuide && Math.abs(dh) <= C.DETECT.headingTolerance && dv === 0;
-    if ((aligned || (pyramid && !selfie())) && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+    // コンパスは大きく外れた向きを除外し、見えている目印の位置を案内に優先する。
+    const inView = canGuide && Math.abs(dh) <= C.DETECT.towerViewTolerance && Math.abs(dv) <= 15;
+    if ((inView || (pyramid && !selfie())) && S.stream && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
       sampleLandmark(now, pyramid);
     } else {
       S.landmarkVisible = false;
+      S.towerOffset = null;
       lastSample = -Infinity;
     }
     S.prog = S.landmarkVisible ? Math.min(S.prog + dt / C.DETECT.holdSeconds, 1) : 0;
     ringProg.style.strokeDashoffset = RING_LEN * (1 - S.prog);
-    arrowEl.style.opacity = canGuide || pyramid ? 1 : 0.35;
-    arrowEl.classList.toggle('center-guide', pyramid);
-    arrowEl.classList.toggle('target', pyramid ? S.landmarkVisible : aligned);
-    arrowEl.style.transform = canGuide && !aligned ? `rotate(${Math.atan2(dh, dv) * R2D}deg)` : '';
-
     const motionUnavailable = !!g && S.heading == null && (!S.motionAllowed || now - S.t0 > 3000);
     externalAr.hidden = !(S.inClient && (S.locationDenied || motionUnavailable));
-    if (S.locationDenied) setHint('hintLocationPermission');
-    else if (!hasUsablePosition()) setHint('hintLocate');
-    else if (!here) setHint(S.nearbyVenue ? 'hintOtherVenue' : 'hintFar');
-    else if (selfie()) setHint('hintRearCamera');
-    else if (g && S.compassPoor) setHint('hintCompass');
-    else if (motionUnavailable) setHint('hintNoSensor');
-    else if (S.prog > 0.15) setHint('hintAlmost');
-    else if (Math.abs(dh) > C.DETECT.headingTolerance) setHint(dh < 0 ? 'hintTurnLeft' : 'hintTurnRight');
-    else if (dv > 0) setHint('hintUp');
-    else if (dv < 0) setHint('hintDown');
-    else setHint(pyramid ? 'hintPyramid' : 'hintSearch');
+    let hint = pyramid ? 'hintPyramid' : 'hintSearch';
+    if (S.locationDenied) hint = 'hintLocationPermission';
+    else if (!hasUsablePosition()) hint = 'hintLocate';
+    else if (!here) hint = S.nearbyVenue ? 'hintOtherVenue' : 'hintFar';
+    else if (selfie()) hint = 'hintRearCamera';
+    else if (g && S.compassPoor) hint = 'hintCompass';
+    else if (motionUnavailable) hint = 'hintNoSensor';
+    else if (S.landmarkVisible) hint = 'hintAlmost';
+    else if (S.towerOffset != null) hint = S.towerOffset < 0 ? 'hintTurnLeft' : 'hintTurnRight';
+    else if (Math.abs(dh) > C.DETECT.headingTolerance) hint = dh < 0 ? 'hintTurnLeft' : 'hintTurnRight';
+    else if (dv > 0) hint = 'hintUp';
+    else if (dv < 0) hint = 'hintDown';
+    const angle = guideAngles[hint];
+    arrowEl.style.opacity = canGuide || (pyramid && !selfie()) ? 1 : 0.35;
+    arrowEl.classList.toggle('center-guide', angle == null);
+    arrowEl.classList.toggle('target', S.landmarkVisible);
+    arrowEl.style.transform = angle == null ? '' : `rotate(${angle}deg)`;
+    setHint(hint);
 
     if (DEBUG) {
       $('#debug').hidden = false;
@@ -405,7 +465,6 @@
     toast(T('toastFound'));
     hideHudTimer = setTimeout(() => hud.classList.add('hidden'), 1600);
     shutter.disabled = false;
-    flip.disabled = false;
     swap.disabled = false;
     if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
     log('found', { dist: g ? Math.round(g.dist) : null, viaSensor: S.heading != null });
@@ -414,7 +473,7 @@
     clearTimeout(hideHudTimer);
     S.found = false; S.prog = 0; S.landmarkVisible = false; S.anchor = null;
     lastSample = -Infinity;
-    flip.disabled = !selfie();
+    S.towerOffset = null;
     swap.disabled = true;
     Object.values(chars).forEach(c => { c.el.classList.remove('on'); c.alpha = 0; });
     hud.classList.remove('hidden'); shutter.disabled = true;
@@ -662,7 +721,7 @@
       toast('キャラクター画像を読み込めませんでした。もう一度お試しください。', 4000);
       return;
     }
-    try { await startCamera('environment'); }
+    try { await startCamera('user'); }
     catch (e) {
       enableVenueChoice(true);
       if (S.inClient) $('#btn-external').hidden = false;
@@ -677,7 +736,8 @@
       document.fonts.load('700 40px "Zen Maru Gothic"'), document.fonts.load('500 40px "Zen Maru Gothic"')
     ]).catch(() => {});
     show('screen-ar'); renderFrameOverlay();
-    flip.disabled = !selfie();
+    updateFlipLabel();
+    flip.disabled = false;
     if (TEST) $('#btn-force').hidden = false;
     S.t0 = performance.now();
     running = true; last = performance.now(); frameRequest = requestAnimationFrame(loop);
@@ -689,9 +749,8 @@
     running = false;
     cancelAnimationFrame(frameRequest);
     stopSensors();
-    if (S.stream) S.stream.getTracks().forEach(track => track.stop());
-    S.stream = null;
-    video.srcObject = null;
+    stopCamera();
+    flip.disabled = true;
     S.lastPhoto = S.lastPhotoFile = S.lastPhotoUrl = null;
     $('#result-img').removeAttribute('src');
     clearTimeout(toastTimer);
@@ -713,19 +772,27 @@
   if (TEST) $('#btn-force').addEventListener('click', () => onFound(null));
   $('#btn-reset').addEventListener('click', resetSearch);
   flip.addEventListener('click', async () => {
-    if (flip.disabled || (!S.found && !selfie())) return;
+    if (flip.disabled) return;
     flip.disabled = true;
+    shutter.disabled = true;
+    S.prog = 0;
+    S.landmarkVisible = false;
+    S.towerOffset = null;
+    lastSample = -Infinity;
     changeButtons.forEach(button => { button.disabled = true; });
-    const next = S.facing === 'user' ? 'environment' : 'user';
+    const previous = S.facing;
+    const next = previous === 'user' ? 'environment' : 'user';
     try {
-      await startCamera(next);
+      await startCamera(next, true);
       if (S.found && S.anchor) S.anchor = { heading: camHeading(), elev: camElev(), facing: S.facing }; // 向きの基準を取り直す
       S.view = { x: 0, y: 0 };
-      toast(S.facing === 'user' ? T('toastSelfie') : T('toastBack'), 1800);
+      toast(S.facing === 'user' ? (S.found ? T('toastSelfie') : 'インカメラに切り替えました') : T('toastBack'), 1800);
       log('flip', { facing: S.facing });
-    } catch (e) { toast('カメラを切り替えられませんでした'); try { await startCamera(S.facing); } catch (_) {} }
+    } catch (e) { toast('カメラを切り替えられませんでした'); try { await startCamera(previous); } catch (_) {} }
     finally {
-      flip.disabled = !S.found && !selfie();
+      updateFlipLabel();
+      flip.disabled = false;
+      shutter.disabled = !S.found || !S.stream;
       changeButtons.forEach(button => { button.disabled = false; });
     }
   });
@@ -741,8 +808,9 @@
     } finally { swap.disabled = !S.found; }
   });
   shutter.addEventListener('click', async () => {
-    if (!S.found || shutter.disabled) return;
+    if (!S.found || shutter.disabled || !S.stream) return;
     shutter.disabled = true;
+    flip.disabled = true;
     changeButtons.forEach(button => { button.disabled = true; });
     const fl = document.createElement('div'); fl.className = 'flash'; $('#screen-ar').appendChild(fl); setTimeout(() => fl.remove(), 400);
     try {
@@ -755,6 +823,7 @@
     } catch (e) { toast('撮影できませんでした。もう一度お試しください。'); }
     finally {
       shutter.disabled = !S.found;
+      flip.disabled = false;
       changeButtons.forEach(button => { button.disabled = false; });
     }
   });
