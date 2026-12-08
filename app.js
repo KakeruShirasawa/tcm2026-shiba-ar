@@ -381,7 +381,7 @@
     if (offset != null && S.towerOffset != null && Math.abs(offset - S.towerOffset) > 0.25) S.prog = 0;
     S.towerOffset = offset;
     S.landmarkVisible = pyramid ? hasPyramidProfile(pixels)
-      : S.towerOffset != null && Math.abs(S.towerOffset) <= 0.46;
+      : offset != null && Math.abs(offset) <= (selfie() ? 0.72 : 0.46);
   }
 
   // ---------- detection & HUD ----------
@@ -404,14 +404,15 @@
     const here = !!S.venue && S.venue === S.nearbyVenue;
     const pyramid = here && !S.venue.tower;
     const g = here && S.venue.tower ? towerGeometry(S.venue.tower) : null;
-    const canGuide = !!g && S.heading != null && !selfie();
-    const dh = canGuide ? angDiff(g.bearing, S.heading) : 0;
+    const cameraHeading = camHeading(), cameraElev = camElev();
+    const canGuide = !!g && cameraHeading != null && cameraElev != null;
+    const dh = canGuide ? angDiff(g.bearing, cameraHeading) : 0;
     const low = canGuide ? g.elevDeck - C.DETECT.elevMargin : 0;
     const high = canGuide ? g.elevTop + C.DETECT.elevMargin : 0;
-    const dv = canGuide ? clamp(S.elev, low, high) - S.elev : 0;
+    const dv = canGuide ? clamp(cameraElev, low, high) - cameraElev : 0;
     // コンパスは大きく外れた向きを除外し、見えている目印の位置を案内に優先する。
     const inView = canGuide && Math.abs(dh) <= C.DETECT.towerViewTolerance && Math.abs(dv) <= 15;
-    if ((inView || (pyramid && !selfie())) && S.stream && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+    if ((inView || pyramid) && S.stream && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
       sampleLandmark(now, pyramid);
     } else {
       S.landmarkVisible = false;
@@ -422,20 +423,23 @@
     ringProg.style.strokeDashoffset = RING_LEN * (1 - S.prog);
     const motionUnavailable = !!g && S.heading == null && (!S.motionAllowed || now - S.t0 > 3000);
     externalAr.hidden = !(S.inClient && (S.locationDenied || motionUnavailable));
-    let hint = pyramid ? 'hintPyramid' : 'hintSearch';
+    const mirror = selfie() ? -1 : 1;
+    let hint = selfie() ? (pyramid ? 'hintSelfiePyramid' : 'hintSelfieSearch')
+      : (pyramid ? 'hintPyramid' : 'hintSearch');
     if (S.locationDenied) hint = 'hintLocationPermission';
     else if (!hasUsablePosition()) hint = 'hintLocate';
     else if (!here) hint = S.nearbyVenue ? 'hintOtherVenue' : 'hintFar';
-    else if (selfie()) hint = 'hintRearCamera';
     else if (g && S.compassPoor) hint = 'hintCompass';
     else if (motionUnavailable) hint = 'hintNoSensor';
     else if (S.landmarkVisible) hint = 'hintAlmost';
-    else if (S.towerOffset != null) hint = S.towerOffset < 0 ? 'hintTurnLeft' : 'hintTurnRight';
-    else if (Math.abs(dh) > C.DETECT.headingTolerance) hint = dh < 0 ? 'hintTurnLeft' : 'hintTurnRight';
-    else if (dv > 0) hint = 'hintUp';
-    else if (dv < 0) hint = 'hintDown';
+    else if (!selfie() || Math.abs(dh) < 90) {
+      if (S.towerOffset != null) hint = S.towerOffset * mirror < 0 ? 'hintTurnLeft' : 'hintTurnRight';
+      else if (Math.abs(dh) > C.DETECT.headingTolerance) hint = dh * mirror < 0 ? 'hintTurnLeft' : 'hintTurnRight';
+      else if (dv > 0) hint = 'hintUp';
+      else if (dv < 0) hint = 'hintDown';
+    }
     const angle = guideAngles[hint];
-    arrowEl.style.opacity = canGuide || (pyramid && !selfie()) ? 1 : 0.35;
+    arrowEl.style.opacity = canGuide || pyramid ? 1 : 0.35;
     arrowEl.classList.toggle('center-guide', angle == null);
     arrowEl.classList.toggle('target', S.landmarkVisible);
     arrowEl.style.transform = angle == null ? '' : `rotate(${angle}deg)`;
