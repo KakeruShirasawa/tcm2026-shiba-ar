@@ -8,7 +8,7 @@
 | リポジトリ直下 | AR本体（index.html / app.js / style.css / config.js / WebP画像） |
 | `gas/` | Google Apps Script（ログ集計・写真保存・LINEへ写真送信） |
 
-[来場者向けの公開ページ](https://tcm2026-shiba-ar.lively-curry-0877.chatgpt.site/)はSitesで配信しています。旧GitHub Pagesからは `PUBLIC_URL` の公開先へ転送します。
+[来場者向けの公開ページ](https://tcm2026-ar.pages.dev/)はCloudflare Pagesで配信しています。旧GitHub Pagesからは `PUBLIC_URL` の公開先へ転送します。
 
 ## 会場と目印の判定
 
